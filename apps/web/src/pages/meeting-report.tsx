@@ -6,12 +6,30 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
-import { Badge } from "@/components/ui/badge";
+import {
+  Table,
+  TableHeader,
+  TableBody,
+  TableRow,
+  TableHead,
+  TableCell,
+} from "@/components/ui/table";
+import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { api } from "@/lib/api";
 import { API_ROUTES } from "@/lib/routes";
 import type { MeetingReport } from "shared/src/types/api.types";
-import { Users, Clock, CalendarClock, Hash, AlertCircle } from "lucide-react";
+import {
+  Users,
+  Clock,
+  CalendarClock,
+  Hash,
+  AlertCircle,
+  Copy,
+  Check,
+} from "lucide-react";
+
+type SortMode = "joinOrder" | "duration";
 
 function formatDuration(ms: number): string {
   const seconds = Math.floor(ms / 1000);
@@ -29,11 +47,30 @@ function formatTime(ms: number): string {
   });
 }
 
+function firstJoinedAt(sessions: { joinedAt: number }[]): number {
+  return sessions.reduce(
+    (min, s) => (s.joinedAt < min ? s.joinedAt : min),
+    Infinity,
+  );
+}
+
+function sortParticipants<
+  T extends { totalDuration: number; sessions: { joinedAt: number }[] },
+>(participants: T[], mode: SortMode): T[] {
+  return [...participants].sort((a, b) =>
+    mode === "duration"
+      ? b.totalDuration - a.totalDuration
+      : firstJoinedAt(a.sessions) - firstJoinedAt(b.sessions),
+  );
+}
+
 export function MeetingReportPage() {
   const { id } = useParams<{ id: string }>();
   const [report, setReport] = useState<MeetingReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [sortMode, setSortMode] = useState<SortMode>("duration");
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -66,17 +103,47 @@ export function MeetingReportPage() {
     );
   }
 
-  const participants = [...report.participants].sort(
-    (a, b) => b.totalDuration - a.totalDuration,
-  );
+  const participants = sortParticipants(report.participants, sortMode);
   const total = participants.length;
   const avg =
     total > 0
       ? participants.reduce((s, p) => s + p.totalDuration, 0) / total
       : 0;
-  const maxDuration = participants[0]?.totalDuration || 1;
   const meetingLength =
     new Date(report.endTime).getTime() - new Date(report.startTime).getTime();
+
+  const handleCopy = async () => {
+    const rows = participants.map((p, i) => [
+      String(i + 1),
+      p.displayName,
+      `@${p.tag}`,
+      formatTime(firstJoinedAt(p.sessions)),
+      formatDuration(p.totalDuration),
+    ]);
+    const headers = ["#", "Tên hiển thị", "Tag", "Vào lúc", "Thời lượng"];
+    const html = `<table><thead><tr>${headers
+      .map((h) => `<th>${h}</th>`)
+      .join("")}</tr></thead><tbody>${rows
+      .map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`)
+      .join("")}</tbody></table>`;
+    const text = [headers, ...rows].map((r) => r.join("\t")).join("\n");
+    try {
+      if (typeof ClipboardItem !== "undefined") {
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            "text/html": new Blob([html], { type: "text/html" }),
+            "text/plain": new Blob([text], { type: "text/plain" }),
+          }),
+        ]);
+      } else {
+        await navigator.clipboard.writeText(text);
+      }
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard API unavailable/denied — nothing else to fall back to.
+    }
+  };
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 px-4 py-8">
@@ -112,43 +179,76 @@ export function MeetingReportPage() {
 
       {/* Participants */}
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
           <CardTitle className="text-base">Danh sách tham gia</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {participants.map((p, i) => (
-            <div key={p.userId} className="space-y-1.5">
-              <div className="flex items-center gap-3">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold text-muted-foreground">
-                  {i + 1}
-                </span>
-                <span className="min-w-0 flex-1 truncate font-medium">
-                  {p.displayName}
-                  <span className="ml-2 text-xs text-muted-foreground">
-                    @{p.tag}
-                  </span>
-                </span>
-                <Badge variant="secondary" className="shrink-0 tabular-nums">
-                  {formatDuration(p.totalDuration)}
-                </Badge>
-              </div>
-              <Progress
-                value={(p.totalDuration / maxDuration) * 100}
-                className="h-1.5"
-              />
-              {p.sessions.length > 1 && (
-                <div className="pl-9 text-xs text-muted-foreground">
-                  {p.sessions.map((s, idx) => (
-                    <span key={idx} className="mr-3 inline-block">
-                      {formatTime(s.joinedAt)} →{" "}
-                      {s.leftAt ? formatTime(s.leftAt) : "…"}
-                    </span>
-                  ))}
-                </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <ButtonGroup>
+              <Button
+                type="button"
+                size="sm"
+                variant={sortMode === "joinOrder" ? "default" : "outline"}
+                onClick={() => setSortMode("joinOrder")}
+              >
+                Thứ tự vào kênh
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={sortMode === "duration" ? "default" : "outline"}
+                onClick={() => setSortMode("duration")}
+              >
+                Thời lượng
+              </Button>
+            </ButtonGroup>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleCopy}
+              disabled={total === 0}
+            >
+              {copied ? (
+                <Check className="h-3.5 w-3.5" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
               )}
-            </div>
-          ))}
-          {total === 0 && (
+              {copied ? "Đã copy" : "Copy bảng"}
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {total > 0 ? (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-10">#</TableHead>
+                  <TableHead>Tên hiển thị</TableHead>
+                  <TableHead>Tag</TableHead>
+                  <TableHead>Vào lúc</TableHead>
+                  <TableHead className="text-right">Thời lượng</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {participants.map((p, i) => (
+                  <TableRow key={p.userId}>
+                    <TableCell className="text-muted-foreground">
+                      {i + 1}
+                    </TableCell>
+                    <TableCell className="font-medium">
+                      {p.displayName}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      @{p.tag}
+                    </TableCell>
+                    <TableCell>{formatTime(firstJoinedAt(p.sessions))}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatDuration(p.totalDuration)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : (
             <p className="py-6 text-center text-sm text-muted-foreground">
               Không có người tham gia nào được ghi nhận.
             </p>
