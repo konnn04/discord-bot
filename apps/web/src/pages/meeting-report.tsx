@@ -47,6 +47,15 @@ function formatTime(ms: number): string {
   });
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function firstJoinedAt(sessions: { joinedAt: number }[]): number {
   return sessions.reduce(
     (min, s) => (s.joinedAt < min ? s.joinedAt : min),
@@ -122,9 +131,9 @@ export function MeetingReportPage() {
     ]);
     const headers = ["#", "Tên hiển thị", "Tag", "Vào lúc", "Thời lượng"];
     const html = `<table><thead><tr>${headers
-      .map((h) => `<th>${h}</th>`)
+      .map((h) => `<th>${escapeHtml(h)}</th>`)
       .join("")}</tr></thead><tbody>${rows
-      .map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`)
+      .map((r) => `<tr>${r.map((c) => `<td>${escapeHtml(c)}</td>`).join("")}</tr>`)
       .join("")}</tbody></table>`;
     const text = [headers, ...rows].map((r) => r.join("\t")).join("\n");
     try {
