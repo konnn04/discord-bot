@@ -652,8 +652,7 @@ export class GenerateChiptuneTool extends BaseAiTool<
 
     const title = song.title || '8-Bit Chiptune';
     const rawFilename =
-      args.filename ||
-      `${title.toLowerCase().replace(/[^a-z0-9]+/g, '_')}.wav`;
+      args.filename || `${title.toLowerCase().replace(/[^a-z0-9]+/g, '_')}.wav`;
     const cleanBase = basename(rawFilename)
       .replace(/[^a-zA-Z0-9._-]/g, '_')
       .replace(/\.(wav|mp3|ogg)$/i, '')

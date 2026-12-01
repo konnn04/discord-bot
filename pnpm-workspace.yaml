@@ -1,3 +1,14 @@
 packages:
   - apps/*
   - packages/*
+allowBuilds:
+  '@discordjs/opus': false
+  '@nestjs/core': false
+  '@prisma/engines': false
+  '@scarf/scarf': false
+  esbuild: false
+  msgpackr-extract: false
+  msw: false
+  prisma: false
+  sharp: false
+  unrs-resolver: false

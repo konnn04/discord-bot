@@ -87,9 +87,19 @@ describe('generate-chiptune.tool (PolyBLEP NES Synth + Sub-Composer)', () => {
       title: 'Uneven Test',
       bpm: 120,
       tracks: [
-        { name: 'lead', wave: 'pulse25', vol: 0.9, notes: '(C5:1 E5:1 G5:1 C6:1)x4' }, // 16 beats
+        {
+          name: 'lead',
+          wave: 'pulse25',
+          vol: 0.9,
+          notes: '(C5:1 E5:1 G5:1 C6:1)x4',
+        }, // 16 beats
         { name: 'harmony', wave: 'pulse50', vol: 0.5, notes: '(E4:1 G4:1)x7' }, // 14 beats -> pad R:2
-        { name: 'drums', wave: 'noise', vol: 0.7, notes: '(K:0.5 H:0.5 S:0.5 H:0.5)x4' }, // 8 beats -> looped to 16
+        {
+          name: 'drums',
+          wave: 'noise',
+          vol: 0.7,
+          notes: '(K:0.5 H:0.5 S:0.5 H:0.5)x4',
+        }, // 8 beats -> looped to 16
         { name: 'bass', wave: 'triangle', vol: 0.9, notes: '(C3:1 G2:1)x16' }, // 32 beats -> trimmed to 16
       ],
     });

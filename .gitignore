@@ -30,3 +30,4 @@ apps/api/data/settings/guilds/
 .vscode
 *.swp
 *.swo
+.agents
