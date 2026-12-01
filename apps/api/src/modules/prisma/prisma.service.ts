@@ -67,6 +67,9 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
   get giftcodeCache() {
     return this.client?.giftcodeCache;
   }
+  get giftcodeCrawlLog() {
+    return this.client?.giftcodeCrawlLog;
+  }
   get musicHistory() {
     return this.client?.musicHistory;
   }

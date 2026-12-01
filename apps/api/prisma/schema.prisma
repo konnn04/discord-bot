@@ -93,6 +93,25 @@ model GiftcodeCache {
   codes Json
 }
 
+/// Unified crawl & notification log for all giftcode games (HoYoverse API + web crawler)
+model GiftcodeCrawlLog {
+  id                 String   @id @default(cuid())
+  gameId             String
+  source             String   // 'hoyoverse_api' | 'web_crawler'
+  sourceUrl          String?
+  status             String   // 'success' | 'no_change' | 'empty' | 'error'
+  totalCodesFound    Int      @default(0)
+  newCodesCount      Int      @default(0)
+  newCodes           Json?
+  notifiedGuildCount Int      @default(0)
+  durationMs         Int      @default(0)
+  errorMessage       String?
+  createdAt          DateTime @default(now())
+
+  @@index([gameId, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
+}
+
 model MusicHistory {
   id        String   @id @default(cuid())
   discordId String
@@ -269,16 +288,24 @@ model SpotifyToken {
   updatedAt    DateTime @updatedAt
 }
 
-/// Isolated per-guild memory for AI chatbot to remember user context, topics, keywords
+/// Isolated per-guild memory for AI chatbot (supports Hybrid RAG: vector embedding + keyword/entity match)
 model GuildMemory {
-  id        String   @id @default(cuid())
-  guildId   String
-  key       String   // e.g. userId, nickname, topic, keyword
-  value     String   // remembered content
-  metadata  Json?    // e.g. authorId, source
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id             String    @id @default(cuid())
+  guildId        String
+  key            String    // e.g. userId, nickname, topic, keyword
+  value          String    // remembered content
+  category       String    @default("fact") // 'fact' | 'user_profile' | 'rule' | 'event' | 'knowledge'
+  entityId       String?   // Discord User ID or Channel ID if linked to a specific entity
+  importance     Int       @default(3) // 1 (low) .. 5 (high)
+  accessCount    Int       @default(0)
+  lastAccessedAt DateTime?
+  embedding      Float[]   @default([])
+  metadata       Json?     // e.g. authorId, source
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   @@unique([guildId, key])
   @@index([guildId])
+  @@index([guildId, entityId])
+  @@index([guildId, category])
 }

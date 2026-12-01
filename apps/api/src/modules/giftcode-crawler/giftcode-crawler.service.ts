@@ -1,5 +1,4 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
 import { createHash } from 'crypto';
 import { Client } from 'discord.js';
 import axios from 'axios';
@@ -8,7 +7,6 @@ import { PrismaService } from '../prisma/prisma.service';
 import { GIFTCODE_CRAWL_SOURCES } from './sources';
 import {
   notifyGuildsForGiftcode,
-  getActiveGiftcodeGameIds,
   giftcodeGameLabel,
   type GiftcodeEntry,
 } from '../giftcode/giftcode-notify';
@@ -36,18 +34,21 @@ const FETCH_HEADERS: Record<string, string> = {
 
 export interface CrawlResult {
   gameId: string;
+  sourceUrl?: string;
+  status: 'success' | 'no_change' | 'empty' | 'error';
   /** Every code currently found on the source page, with reward text + a link back to that page. */
   entries: GiftcodeEntry[];
   /** The subset of `entries` not seen in a previous crawl. */
   newEntries: GiftcodeEntry[];
+  notifiedGuildCount: number;
+  durationMs: number;
+  errorMessage?: string;
 }
 
 /**
  * Scrapes giftcode pages for games not covered by the michosgc HoYoverse API
- * (NTE, Wuthering Waves, Arknights/Endfield, Where Winds Meet) every 30
- * minutes, tracks known codes the same way michosgc does (hash + code list in
- * GiftcodeCache). Sending is unified with michosgc via giftcode-notify.ts —
- * see GuildSettings.giftcode for the shared per-guild configuration.
+ * (NTE, Wuthering Waves, Arknights/Endfield, Where Winds Meet).
+ * Scheduling is unified in MichosgcService (single global cronjob for all games).
  */
 @Injectable()
 export class GiftcodeCrawlerService implements OnModuleInit {
@@ -60,49 +61,35 @@ export class GiftcodeCrawlerService implements OnModuleInit {
   ) {}
 
   onModuleInit() {
-    // Initial crawl is triggered by setClient() after Discord is ready.
-    // No crawl here to avoid running before the client is logged in.
+    // Unified scheduling is driven by MichosgcService.
   }
 
   setClient(client: Client) {
     this.discordClient = client;
-    // Trigger initial crawl 5s after Discord client is ready
-    setTimeout(() => void this.crawlAll(), 5000);
   }
 
-  @Cron(CronExpression.EVERY_30_MINUTES)
-  async crawlAll(): Promise<void> {
-    if (!this.discordClient || !this.prisma.isConnected) return;
-
-    // Shared across guilds — one fetch per game feeds every guild that opted
-    // in (see notifyGuildsForGiftcode). Skip games nobody has enabled at all.
-    const activeGameIds = getActiveGiftcodeGameIds(this.guildSettings);
-
-    for (const gameId of CRAWL_GAME_IDS) {
-      if (!activeGameIds.has(gameId)) continue;
-      try {
-        await this.crawlGame(gameId);
-      } catch (err) {
-        this.logger.error(`Crawl failed for ${gameId}:`, err);
-      }
-      // Be polite between sites — avoid hammering multiple hosts back-to-back.
-      await new Promise((r) => setTimeout(r, 5000));
-    }
-  }
-
-  /** Crawl a single game now, regardless of the schedule. Used by the on-demand tool/command. */
-  async crawlGameNow(gameId: string): Promise<CrawlResult | null> {
+  /** Crawl a single game (used by unified scheduler and on-demand tool/command). */
+  async crawlGameNow(
+    gameId: string,
+    opts: { notify?: boolean } = { notify: true },
+  ): Promise<CrawlResult | null> {
     if (!GIFTCODE_CRAWL_SOURCES[gameId]) return null;
-    return this.crawlGame(gameId, { notify: true });
+    return this.crawlGame(gameId, opts);
+  }
+
+  getSupportedGameIds(): string[] {
+    return CRAWL_GAME_IDS;
   }
 
   private async crawlGame(
     gameId: string,
     opts: { notify?: boolean } = {},
   ): Promise<CrawlResult> {
+    const startedAt = Date.now();
     const sources = GIFTCODE_CRAWL_SOURCES[gameId];
     let entries: GiftcodeEntry[] = [];
     let sourceUrl: string | undefined;
+    let lastError: string | undefined;
 
     if (sources?.length) {
       for (const source of sources) {
@@ -167,18 +154,39 @@ export class GiftcodeCrawlerService implements OnModuleInit {
             }
           }
         } catch (err) {
+          lastError = String(err);
           this.logger.debug(
-            `Source attempt failed for ${gameId} (${source.url}): ${String(err)}`,
+            `Source attempt failed for ${gameId} (${source.url}): ${lastError}`,
           );
         }
       }
     }
 
     if (entries.length === 0) {
+      const durationMs = Date.now() - startedAt;
       this.logger.warn(
         `All crawl sources failed or returned 0 codes for ${gameId}`,
       );
-      return { gameId, entries: [], newEntries: [] };
+      await this.recordLog({
+        gameId,
+        sourceUrl,
+        status: lastError ? 'error' : 'empty',
+        totalCodesFound: 0,
+        newCodesCount: 0,
+        notifiedGuildCount: 0,
+        durationMs,
+        errorMessage: lastError,
+      });
+      return {
+        gameId,
+        sourceUrl,
+        status: lastError ? 'error' : 'empty',
+        entries: [],
+        newEntries: [],
+        notifiedGuildCount: 0,
+        durationMs,
+        errorMessage: lastError,
+      };
     }
 
     // Link every code back to the page it was found on
@@ -196,25 +204,29 @@ export class GiftcodeCrawlerService implements OnModuleInit {
     const newEntries = entriesWithLink.filter((e) => !known.includes(e.code));
     const unchanged = dbCache?.hash === currentHash;
 
+    let notifiedGuildCount = 0;
+
     // Only notify if explicitly requested by on-demand action (opts.notify)
     // or when there are brand new codes detected
     if (this.discordClient) {
       if (opts.notify) {
-        await notifyGuildsForGiftcode(
+        notifiedGuildCount = await notifyGuildsForGiftcode(
           this.discordClient,
           this.guildSettings,
           gameId,
           giftcodeGameLabel(gameId),
           entriesWithLink,
+          { force: true },
         );
       } else if (dbCache && !unchanged && newEntries.length > 0) {
         this.logger.log(`Found ${newEntries.length} new code(s) for ${gameId}`);
-        await notifyGuildsForGiftcode(
+        notifiedGuildCount = await notifyGuildsForGiftcode(
           this.discordClient,
           this.guildSettings,
           gameId,
           giftcodeGameLabel(gameId),
           newEntries,
+          { currentHash },
         );
       }
     }
@@ -228,6 +240,61 @@ export class GiftcodeCrawlerService implements OnModuleInit {
       });
     }
 
-    return { gameId, entries: entriesWithLink, newEntries };
+    const durationMs = Date.now() - startedAt;
+    const status: 'success' | 'no_change' =
+      newEntries.length > 0 ? 'success' : 'no_change';
+
+    await this.recordLog({
+      gameId,
+      sourceUrl,
+      status,
+      totalCodesFound: entriesWithLink.length,
+      newCodesCount: newEntries.length,
+      newCodes: newEntries.length > 0 ? newEntries : undefined,
+      notifiedGuildCount,
+      durationMs,
+    });
+
+    return {
+      gameId,
+      sourceUrl,
+      status,
+      entries: entriesWithLink,
+      newEntries,
+      notifiedGuildCount,
+      durationMs,
+    };
+  }
+
+  private async recordLog(data: {
+    gameId: string;
+    sourceUrl?: string;
+    status: string;
+    totalCodesFound: number;
+    newCodesCount: number;
+    newCodes?: GiftcodeEntry[];
+    notifiedGuildCount: number;
+    durationMs: number;
+    errorMessage?: string;
+  }) {
+    if (!this.prisma.isConnected) return;
+    try {
+      await this.prisma.giftcodeCrawlLog.create({
+        data: {
+          gameId: data.gameId,
+          source: 'web_crawler',
+          sourceUrl: data.sourceUrl ?? null,
+          status: data.status,
+          totalCodesFound: data.totalCodesFound,
+          newCodesCount: data.newCodesCount,
+          newCodes: (data.newCodes as any) ?? undefined,
+          notifiedGuildCount: data.notifiedGuildCount,
+          durationMs: data.durationMs,
+          errorMessage: data.errorMessage ?? null,
+        },
+      });
+    } catch (err) {
+      this.logger.debug(`Failed to write giftcode crawl log: ${String(err)}`);
+    }
   }
 }

@@ -6,9 +6,10 @@ import { MusicStatsService } from './music-stats.service';
 import { AuthModule } from '../auth/auth.module';
 import { DiscordModule } from '../discord/discord.module';
 import { PrismaModule } from '../prisma/prisma.module';
+import { MichosgcModule } from '../michosgc/michosgc.module';
 
 @Module({
-  imports: [AuthModule, DiscordModule, PrismaModule],
+  imports: [AuthModule, DiscordModule, PrismaModule, MichosgcModule],
   controllers: [GuildsController],
   providers: [GuildsService, OnlinePresenceService, MusicStatsService],
 })

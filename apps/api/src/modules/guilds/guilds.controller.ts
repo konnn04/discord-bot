@@ -14,6 +14,7 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { GuildsService } from './guilds.service';
+import { MichosgcService } from '../michosgc/michosgc.service';
 import { AuthGuard } from '../auth/auth.guard';
 import type { Request } from 'express';
 import type { GuildSettings } from 'shared/src/types/settings.types';
@@ -21,7 +22,10 @@ import type { GuildSettings } from 'shared/src/types/settings.types';
 @Controller('guilds')
 @UseGuards(AuthGuard)
 export class GuildsController {
-  constructor(private guildsService: GuildsService) {}
+  constructor(
+    private guildsService: GuildsService,
+    private giftcodeScheduler: MichosgcService,
+  ) {}
 
   /** Get all guilds the bot is in (that the user also has access to) */
   @Get()
@@ -131,6 +135,41 @@ export class GuildsController {
     return this.guildsService.testChatbot(id, body);
   }
 
+  @Get(':id/giftcode/logs')
+  async getGiftcodeLogs(
+    @Param('id') id: string,
+    @Query('gameId') gameId: string | undefined,
+    @Query('limit') limit: string | undefined,
+    @Req() req: Request,
+  ) {
+    const user = (req as any).user;
+    if (!this.guildsService.canManageGuild(user.sub, id)) {
+      throw new ForbiddenException('You do not have permission');
+    }
+    const data = await this.giftcodeScheduler.getCrawlLogs(
+      gameId,
+      limit ? parseInt(limit, 10) : 50,
+    );
+    return { success: true, data };
+  }
+
+  @Post(':id/giftcode/crawl-now')
+  async crawlGiftcodeNow(
+    @Param('id') id: string,
+    @Body() body: { gameId: string },
+    @Req() req: Request,
+  ) {
+    const user = (req as any).user;
+    if (!this.guildsService.canManageGuild(user.sub, id)) {
+      throw new ForbiddenException('You do not have permission');
+    }
+    if (!body?.gameId) {
+      throw new HttpException('gameId is required', HttpStatus.BAD_REQUEST);
+    }
+    const data = await this.giftcodeScheduler.checkGameNow(body.gameId);
+    return { success: true, data };
+  }
+
   @Get(':id/channels')
   getChannels(@Param('id') id: string, @Req() req: Request) {
     const user = (req as any).user;
@@ -228,13 +267,14 @@ export class GuildsController {
   async kickMember(
     @Param('id') id: string,
     @Param('memberId') memberId: string,
+    @Body() body: { reason?: string },
     @Req() req: Request,
   ) {
     const user = (req as any).user;
     if (!this.guildsService.canManageGuild(user.sub, id)) {
       throw new ForbiddenException('You do not have permission');
     }
-    return this.guildsService.kickMember(id, memberId);
+    return this.guildsService.kickMember(id, memberId, body?.reason);
   }
 
   /** Timeout a member (minutes=0 or omit to remove timeout) */
@@ -242,14 +282,19 @@ export class GuildsController {
   async timeoutMember(
     @Param('id') id: string,
     @Param('memberId') memberId: string,
-    @Body() body: { minutes?: number },
+    @Body() body: { minutes?: number; reason?: string },
     @Req() req: Request,
   ) {
     const user = (req as any).user;
     if (!this.guildsService.canManageGuild(user.sub, id)) {
       throw new ForbiddenException('You do not have permission');
     }
-    return this.guildsService.timeoutMember(id, memberId, body.minutes ?? null);
+    return this.guildsService.timeoutMember(
+      id,
+      memberId,
+      body.minutes ?? null,
+      body?.reason,
+    );
   }
 
   /** Get message chart data */

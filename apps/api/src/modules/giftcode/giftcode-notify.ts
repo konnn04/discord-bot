@@ -124,8 +124,10 @@ export async function notifyGuildsForGiftcode(
   gameLabel: string,
   codes: GiftcodeEntry[],
   options?: { currentHash?: string; force?: boolean },
-): Promise<void> {
-  if (codes.length === 0) return;
+): Promise<number> {
+  if (codes.length === 0) return 0;
+
+  let notifiedCount = 0;
 
   for (const [guildId, settings] of guildSettings.getAll().entries()) {
     const config = settings.giftcode;
@@ -157,6 +159,8 @@ export async function notifyGuildsForGiftcode(
         });
       }
 
+      notifiedCount++;
+
       if (options?.currentHash) {
         guildNotifiedHashes.set(hashKey, options.currentHash);
       }
@@ -167,6 +171,8 @@ export async function notifyGuildsForGiftcode(
       );
     }
   }
+
+  return notifiedCount;
 }
 
 /** The set of game ids at least one guild has enabled notifications for. */
