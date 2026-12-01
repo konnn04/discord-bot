@@ -18,7 +18,6 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { GuildChannelSelect } from "@/components/shared/guild-selects";
-import { GuildMultiSelect } from "@/components/shared/guild-multi-select";
 import { FloatingSaveBar } from "@/components/shared/floating-save-bar";
 import { UnsavedChangesDialog } from "@/components/shared/unsaved-changes-dialog";
 import { toast } from "sonner";
@@ -28,12 +27,11 @@ import { useSettingsDraft } from "@/hooks/use-settings-draft";
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
 import type { GuildSettings } from "shared/src/types/settings.types";
 import {
-  Hash,
-  HashIcon,
-  Activity,
-  Music,
+  Bot,
+  Globe,
   ShieldCheck,
-  Users,
+  Eye,
+  MicVocal,
 } from "lucide-react";
 
 type Ctx = {
@@ -43,14 +41,16 @@ type Ctx = {
 };
 
 interface GeneralDraft {
-  features: GuildSettings["features"];
-  rankApi: GuildSettings["rankApi"];
+  botNickname: string;
   prefix: string;
   language: string;
-  xp: GuildSettings["xp"];
-  music: GuildSettings["music"];
+  rankApi: GuildSettings["rankApi"];
   moderation: GuildSettings["moderation"];
   voice: GuildSettings["voice"];
+  features: Pick<
+    GuildSettings["features"],
+    "moderation" | "stalker" | "voiceWelcome" | "tagMembersInVoice" | "meetingTracking"
+  >;
 }
 
 export function GeneralSettings() {
@@ -59,18 +59,38 @@ export function GeneralSettings() {
   const { draft, setDraft, isDirty, isSaving, save, discard } =
     useSettingsDraft<GeneralDraft>({
       value: {
-        features: data.features,
-        rankApi: data.rankApi,
-        prefix: data.prefix,
-        language: data.language,
-        xp: data.xp,
-        music: data.music,
-        moderation: data.moderation,
-        voice: data.voice,
+        botNickname: data.botNickname ?? "",
+        prefix: data.prefix ?? "f!",
+        language: data.language ?? "vi",
+        rankApi: data.rankApi ?? { enabled: false },
+        moderation: data.moderation ?? { logChannelId: null },
+        voice: {
+          channelTimeout: data.voice?.channelTimeout ?? 300,
+          enableStartDialog: data.voice?.enableStartDialog ?? false,
+        },
+        features: {
+          moderation: data.features?.moderation ?? false,
+          stalker: data.features?.stalker ?? true,
+          voiceWelcome: data.features?.voiceWelcome ?? false,
+          tagMembersInVoice: data.features?.tagMembersInVoice ?? false,
+          meetingTracking: data.features?.meetingTracking ?? false,
+        },
       },
       onSave: async (next) => {
-        await api.put(API_ROUTES.GUILD_SETTINGS(guildId), next);
-        setData({ ...data, ...next });
+        const payload: Partial<GuildSettings> = {
+          botNickname: next.botNickname.trim() || null,
+          prefix: next.prefix.trim() || "f!",
+          language: next.language,
+          rankApi: next.rankApi,
+          moderation: next.moderation,
+          voice: next.voice,
+          features: {
+            ...data.features,
+            ...next.features,
+          },
+        };
+        await api.put(API_ROUTES.GUILD_SETTINGS(guildId), payload);
+        setData({ ...data, ...payload, features: { ...data.features, ...next.features } });
         toast.success("Đã lưu cài đặt chung!");
       },
     });
@@ -93,81 +113,28 @@ export function GeneralSettings() {
 
   return (
     <div className="space-y-6 pb-32">
-      {/* Features */}
+      {/* Cơ bản: Tên bot, Prefix, Ngôn ngữ */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <HashIcon className="h-4 w-4 text-primary" />
-            Tính năng
+            <Bot className="h-4 w-4 text-primary" />
+            Thông tin cơ bản
           </CardTitle>
-          <CardDescription>Bật/tắt các tính năng chính của bot</CardDescription>
+          <CardDescription>
+            Tên hiển thị của bot trong server, tiền tố lệnh (prefix) và ngôn ngữ
+          </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex items-center justify-between">
-            <Label htmlFor="feat-xp">XP Tracking</Label>
-            <Switch
-              id="feat-xp"
-              checked={draft.features.xpTracking}
-              onCheckedChange={(v) =>
-                update({ features: { ...draft.features, xpTracking: v } })
-              }
+        <CardContent className="grid gap-4 sm:grid-cols-3">
+          <div className="space-y-2">
+            <Label htmlFor="bot-nick">Tên bot (Nickname)</Label>
+            <Input
+              id="bot-nick"
+              maxLength={32}
+              placeholder="Để trống để dùng tên gốc"
+              value={draft.botNickname}
+              onChange={(e) => update({ botNickname: e.target.value })}
             />
           </div>
-          <div className="flex items-center justify-between">
-            <Label htmlFor="feat-meeting">Theo dõi Meeting</Label>
-            <Switch
-              id="feat-meeting"
-              checked={draft.features.meetingTracking}
-              onCheckedChange={(v) =>
-                update({ features: { ...draft.features, meetingTracking: v } })
-              }
-            />
-          </div>
-          <div className="flex items-center justify-between">
-            <Label htmlFor="feat-mod">Moderation</Label>
-            <Switch
-              id="feat-mod"
-              checked={draft.features.moderation}
-              onCheckedChange={(v) =>
-                update({ features: { ...draft.features, moderation: v } })
-              }
-            />
-          </div>
-          <div className="flex items-center justify-between">
-            <Label htmlFor="feat-tag-voice">Tag trong voice</Label>
-            <Switch
-              id="feat-tag-voice"
-              checked={draft.features.tagMembersInVoice}
-              onCheckedChange={(v) =>
-                update({
-                  features: { ...draft.features, tagMembersInVoice: v },
-                })
-              }
-            />
-          </div>
-          <div className="flex items-center justify-between">
-            <Label htmlFor="feat-rank">Rank API (public)</Label>
-            <Switch
-              id="feat-rank"
-              checked={draft.rankApi.enabled}
-              onCheckedChange={(v) => update({ rankApi: { enabled: v } })}
-            />
-          </div>
-        </CardContent>
-      </Card>
-
-      <Separator />
-
-      {/* Prefix & Language */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Hash className="h-4 w-4 text-muted-foreground" />
-            Cơ bản
-          </CardTitle>
-          <CardDescription>Prefix và ngôn ngữ</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="prefix">Prefix</Label>
             <Input
@@ -195,156 +162,63 @@ export function GeneralSettings() {
         </CardContent>
       </Card>
 
-      {/* XP Config */}
+      {/* Public APIs */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Activity className="h-4 w-4 text-chart-2" />
-            XP
+            <Globe className="h-4 w-4 text-chart-2" />
+            Quản lý Public API
           </CardTitle>
-          <CardDescription>Cấu hình hệ thống XP</CardDescription>
+          <CardDescription>
+            Kiểm soát các API công khai cho phép nhúng hoặc truy xuất dữ liệu server
+          </CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-2">
-            <Label htmlFor="xp-msg">XP mỗi tin nhắn</Label>
-            <Input
-              id="xp-msg"
-              type="number"
-              min={1}
-              max={100}
-              value={draft.xp.xpPerMessage}
-              onChange={(e) =>
-                update({
-                  xp: {
-                    ...draft.xp,
-                    xpPerMessage: parseInt(e.target.value) || 15,
-                  },
-                })
-              }
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="xp-voice">XP mỗi phút voice</Label>
-            <Input
-              id="xp-voice"
-              type="number"
-              min={1}
-              max={100}
-              value={draft.xp.xpPerVoiceMinute}
-              onChange={(e) =>
-                update({
-                  xp: {
-                    ...draft.xp,
-                    xpPerVoiceMinute: parseInt(e.target.value) || 10,
-                  },
-                })
-              }
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="xp-cooldown">Cooldown (giây)</Label>
-            <Input
-              id="xp-cooldown"
-              type="number"
-              min={1}
-              max={3600}
-              value={draft.xp.messageCooldown}
-              onChange={(e) =>
-                update({
-                  xp: {
-                    ...draft.xp,
-                    messageCooldown: parseInt(e.target.value) || 60,
-                  },
-                })
-              }
-            />
-          </div>
-          <div className="space-y-2 sm:col-span-2">
-            <Label>Kênh bỏ qua XP</Label>
-            <GuildMultiSelect
-              guildId={guildId}
-              kind="channel"
-              values={draft.xp.ignoredChannels}
-              onChange={(ignoredChannels) =>
-                update({ xp: { ...draft.xp, ignoredChannels } })
-              }
-            />
-          </div>
-          <div className="space-y-2 sm:col-span-2">
-            <Label>Role bỏ qua XP</Label>
-            <GuildMultiSelect
-              guildId={guildId}
-              kind="role"
-              values={draft.xp.ignoredRoles}
-              onChange={(ignoredRoles) =>
-                update({ xp: { ...draft.xp, ignoredRoles } })
-              }
+        <CardContent className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="space-y-0.5">
+              <Label htmlFor="feat-rank-api">Rank API (Public Leaderboard)</Label>
+              <p className="text-xs text-muted-foreground">
+                Cho phép truy xuất bảng xếp hạng XP công khai qua REST API.
+              </p>
+            </div>
+            <Switch
+              id="feat-rank-api"
+              checked={draft.rankApi.enabled}
+              onCheckedChange={(enabled) => update({ rankApi: { enabled } })}
             />
           </div>
         </CardContent>
       </Card>
 
-      {/* Music */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Music className="h-4 w-4 text-chart-3" />
-            Nhạc
-          </CardTitle>
-          <CardDescription>Cấu hình nhạc</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-2">
-            <Label htmlFor="music-vol">Âm lượng mặc định (%)</Label>
-            <Input
-              id="music-vol"
-              type="number"
-              min={1}
-              max={100}
-              value={draft.music.defaultVolume}
-              onChange={(e) =>
-                update({
-                  music: {
-                    ...draft.music,
-                    defaultVolume: parseInt(e.target.value) || 80,
-                  },
-                })
-              }
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="music-timeout">Tự động rời (giây)</Label>
-            <Input
-              id="music-timeout"
-              type="number"
-              min={10}
-              max={3600}
-              value={draft.music.autoLeaveTimeout}
-              onChange={(e) =>
-                update({
-                  music: {
-                    ...draft.music,
-                    autoLeaveTimeout: parseInt(e.target.value) || 120,
-                  },
-                })
-              }
-            />
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Moderation */}
+      {/* Kênh Log & Kiểm duyệt */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-chart-4" />
-            Kiểm duyệt
+            Kênh Log & Kiểm duyệt
           </CardTitle>
-          <CardDescription>Kênh log</CardDescription>
+          <CardDescription>
+            Theo dõi các thay đổi trong kênh, thành viên và hành động kiểm duyệt
+          </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="space-y-0.5">
+              <Label htmlFor="feat-mod">Bật ghi nhận kiểm duyệt (Moderation)</Label>
+              <p className="text-xs text-muted-foreground">
+                Ghi log các sự kiện kiểm duyệt và thay đổi trong server vào kênh log.
+              </p>
+            </div>
+            <Switch
+              id="feat-mod"
+              checked={draft.features.moderation}
+              onCheckedChange={(moderation) =>
+                update({ features: { ...draft.features, moderation } })
+              }
+            />
+          </div>
           <div className="space-y-2">
-            <Label>Kênh log</Label>
+            <Label>Kênh Log</Label>
             <GuildChannelSelect
               guildId={guildId}
               value={draft.moderation.logChannelId}
@@ -356,18 +230,52 @@ export function GeneralSettings() {
         </CardContent>
       </Card>
 
-      {/* Voice */}
+      {/* Stalker */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Users className="h-4 w-4 text-chart-1" />
-            Voice
+            <Eye className="h-4 w-4 text-amber-500" />
+            Stalker
           </CardTitle>
-          <CardDescription>AFK timeout</CardDescription>
+          <CardDescription>
+            Cho phép thành viên đăng ký nhận thông báo hoạt động của người khác trong server
+          </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="space-y-2">
-            <Label htmlFor="voice-timeout">Timeout (giây)</Label>
+          <div className="flex items-center justify-between">
+            <div className="space-y-0.5">
+              <Label htmlFor="feat-stalker">Bật tính năng Stalker</Label>
+              <p className="text-xs text-muted-foreground">
+                Khi tắt, bot sẽ không gửi cảnh báo Stalker cho hoạt động trong server này.
+              </p>
+            </div>
+            <Switch
+              id="feat-stalker"
+              checked={draft.features.stalker ?? true}
+              onCheckedChange={(stalker) =>
+                update({ features: { ...draft.features, stalker } })
+              }
+            />
+          </div>
+        </CardContent>
+      </Card>
+
+      <Separator />
+
+      {/* Voice Config */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <MicVocal className="h-4 w-4 text-chart-1" />
+            Cấu hình Voice
+          </CardTitle>
+          <CardDescription>
+            AFK timeout, hộp thoại bắt đầu, tag voice và thông báo hoạt động kênh thoại
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <div className="space-y-2 max-w-xs">
+            <Label htmlFor="voice-timeout">Timeout tự kick AFK (giây)</Label>
             <Input
               id="voice-timeout"
               type="number"
@@ -381,6 +289,70 @@ export function GeneralSettings() {
                     channelTimeout: parseInt(e.target.value) || 300,
                   },
                 })
+              }
+            />
+          </div>
+
+          <div className="flex items-center justify-between">
+            <div className="space-y-0.5">
+              <Label htmlFor="voice-start-dialog">Hộp thoại bắt đầu voice</Label>
+              <p className="text-xs text-muted-foreground">
+                Hiển thị hộp thoại tiện ích khi bắt đầu phiên trò chuyện / họp trong kênh thoại.
+              </p>
+            </div>
+            <Switch
+              id="voice-start-dialog"
+              checked={draft.voice.enableStartDialog ?? false}
+              onCheckedChange={(enableStartDialog) =>
+                update({ voice: { ...draft.voice, enableStartDialog } })
+              }
+            />
+          </div>
+
+          <div className="flex items-center justify-between">
+            <div className="space-y-0.5">
+              <Label htmlFor="voice-activity-alert">Thông báo hoạt động voice</Label>
+              <p className="text-xs text-muted-foreground">
+                Gửi thông báo chào mừng / trạng thái khi thành viên tham gia kênh thoại.
+              </p>
+            </div>
+            <Switch
+              id="voice-activity-alert"
+              checked={draft.features.voiceWelcome}
+              onCheckedChange={(voiceWelcome) =>
+                update({ features: { ...draft.features, voiceWelcome } })
+              }
+            />
+          </div>
+
+          <div className="flex items-center justify-between">
+            <div className="space-y-0.5">
+              <Label htmlFor="feat-tag-voice">Tag thành viên trong voice</Label>
+              <p className="text-xs text-muted-foreground">
+                Tự động tạo & quản lý role theo kênh thoại để tag nhanh người đang trong phòng.
+              </p>
+            </div>
+            <Switch
+              id="feat-tag-voice"
+              checked={draft.features.tagMembersInVoice}
+              onCheckedChange={(tagMembersInVoice) =>
+                update({ features: { ...draft.features, tagMembersInVoice } })
+              }
+            />
+          </div>
+
+          <div className="flex items-center justify-between">
+            <div className="space-y-0.5">
+              <Label htmlFor="feat-meeting">Theo dõi Meeting</Label>
+              <p className="text-xs text-muted-foreground">
+                Cho phép ghi nhận điểm danh & xuất báo cáo các buổi họp trong voice.
+              </p>
+            </div>
+            <Switch
+              id="feat-meeting"
+              checked={draft.features.meetingTracking}
+              onCheckedChange={(meetingTracking) =>
+                update({ features: { ...draft.features, meetingTracking } })
               }
             />
           </div>

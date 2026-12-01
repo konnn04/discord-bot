@@ -1,12 +1,12 @@
 import type { LucideIcon } from "lucide-react";
 import {
-  MessageSquareText,
-  Bell,
   Settings2,
-  Gift,
+  MessageSquareText,
   Trophy,
+  Music,
+  Code2,
+  Gamepad2,
   Bot,
-  Brain,
 } from "lucide-react";
 
 export type SettingsSection = {
@@ -18,45 +18,45 @@ export type SettingsSection = {
 
 export const SETTINGS_SECTIONS: SettingsSection[] = [
   {
-    id: "welcome",
-    label: "Chào mừng",
-    icon: MessageSquareText,
-    description: "Tin nhắn chào mừng & tạm biệt",
-  },
-  {
-    id: "notifications",
-    label: "Thông báo tự động",
-    icon: Bell,
-    description: "LeetCode, giftcode, voice, XP level up...",
-  },
-  {
     id: "general",
     label: "Cài đặt chung",
     icon: Settings2,
-    description: "Prefix, tính năng, XP, nhạc...",
+    description: "Tên bot, prefix, ngôn ngữ, Public API, log, stalker & voice",
   },
   {
-    id: "rolerank",
-    label: "Role theo Level",
+    id: "welcome",
+    label: "Hệ thống Welcome",
+    icon: MessageSquareText,
+    description: "Tin nhắn chào mừng, tạm biệt & DM thành viên mới",
+  },
+  {
+    id: "xp",
+    label: "Hệ thống điểm",
     icon: Trophy,
-    description: "Tự động cấp role theo mốc level",
+    description: "XP tin nhắn/voice, thông báo lên cấp & Role theo Level",
   },
   {
-    id: "giftcode",
-    label: "Giftcode",
-    icon: Gift,
-    description: "HoYoverse & game khác — thông báo & tag role",
+    id: "music",
+    label: "Hệ thống nhạc",
+    icon: Music,
+    description: "Bật/tắt nhạc, âm lượng, tự rời phòng & API ưu tiên",
   },
   {
-    id: "chatbot",
-    label: "Chatbot AI",
+    id: "coding",
+    label: "Coding",
+    icon: Code2,
+    description: "Thông báo LeetCode Daily & Contest",
+  },
+  {
+    id: "game",
+    label: "Game",
+    icon: Gamepad2,
+    description: "Giftcode các game, gửi tự động & nhật ký crawl",
+  },
+  {
+    id: "ai",
+    label: "Chat với AI",
     icon: Bot,
-    description: "Bot trả lời khi tag & kiểm soát công cụ",
-  },
-  {
-    id: "memory",
-    label: "Ký ức AI (Memory)",
-    icon: Brain,
-    description: "Xem, thêm & quản lý ký ức tự động của server",
+    description: "Cấu hình AI, tham số, phân quyền công cụ & Ký ức RAG",
   },
 ];

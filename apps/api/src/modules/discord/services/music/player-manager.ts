@@ -62,7 +62,10 @@ export function setPlayerGateway(gateway: {
 
 function getAutoLeaveMs(guildId: string): number {
   if (_guildSettings) {
-    return (_guildSettings.get(guildId)?.music?.autoLeaveTimeout ?? 120) * 1000;
+    const raw = _guildSettings.get(guildId)?.music?.autoLeaveTimeout;
+    if (typeof raw === 'number') {
+      return raw <= 0 ? 0 : raw * 1000;
+    }
   }
   return 120 * 1000;
 }
@@ -414,9 +417,12 @@ export class PlayerManager {
         }
 
         if (gp) {
-          gp.autoLeaveTimeout = setTimeout(() => {
-            void this.leaveWithNotice(guildId);
-          }, getAutoLeaveMs(guildId));
+          const ms = getAutoLeaveMs(guildId);
+          if (ms > 0) {
+            gp.autoLeaveTimeout = setTimeout(() => {
+              void this.leaveWithNotice(guildId);
+            }, ms);
+          }
         }
       }
     } else {
@@ -447,9 +453,12 @@ export class PlayerManager {
       }
 
       if (gp) {
-        gp.autoLeaveTimeout = setTimeout(() => {
-          void this.leaveWithNotice(guildId);
-        }, getAutoLeaveMs(guildId));
+        const ms = getAutoLeaveMs(guildId);
+        if (ms > 0) {
+          gp.autoLeaveTimeout = setTimeout(() => {
+            void this.leaveWithNotice(guildId);
+          }, ms);
+        }
       }
     }
 
@@ -500,9 +509,12 @@ export class PlayerManager {
       gp.player.stop(true);
 
       if (!gp.autoLeaveTimeout) {
-        gp.autoLeaveTimeout = setTimeout(() => {
-          void this.leaveWithNotice(guildId);
-        }, getAutoLeaveMs(guildId));
+        const ms = getAutoLeaveMs(guildId);
+        if (ms > 0) {
+          gp.autoLeaveTimeout = setTimeout(() => {
+            void this.leaveWithNotice(guildId);
+          }, ms);
+        }
       }
     }
     getQueueManager().clear(guildId);
@@ -595,9 +607,12 @@ export class PlayerManager {
     const gp = this.players.get(guildId);
     if (!gp || gp.autoLeaveTimeout) return;
     gp.player.pause();
-    gp.autoLeaveTimeout = setTimeout(() => {
-      void this.leaveWithNotice(guildId);
-    }, getAutoLeaveMs(guildId));
+    const ms = getAutoLeaveMs(guildId);
+    if (ms > 0) {
+      gp.autoLeaveTimeout = setTimeout(() => {
+        void this.leaveWithNotice(guildId);
+      }, ms);
+    }
   }
 
   cancelAutoLeave(guildId: string): void {

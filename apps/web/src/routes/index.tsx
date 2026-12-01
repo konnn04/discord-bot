@@ -1,6 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { lazy, Suspense } from "react";
-import { createBrowserRouter } from "react-router-dom";
+import { createBrowserRouter, Navigate } from "react-router-dom";
 import { AuthGuard } from "@/components/auth-guard";
 import { LandingLayout } from "@/components/layout/landing-layout";
 import { LoadingSpinner } from "@/components/shared/loading-spinner";
@@ -16,12 +16,12 @@ const MembersPage = lazy(() => import("@/pages/admin/members").then(m => ({ defa
 const UserSettingsPage = lazy(() => import("@/pages/admin/settings").then(m => ({ default: m.UserSettingsPage })));
 const GuildSettingsLayout = lazy(() => import("@/pages/admin/settings/layout").then(m => ({ default: m.GuildSettingsLayout })));
 const WelcomeSettings = lazy(() => import("@/pages/admin/settings/welcome").then(m => ({ default: m.WelcomeSettings })));
-const NotificationsSettings = lazy(() => import("@/pages/admin/settings/notifications").then(m => ({ default: m.NotificationsSettings })));
 const GeneralSettings = lazy(() => import("@/pages/admin/settings/general").then(m => ({ default: m.GeneralSettings })));
-const GiftcodeSettings = lazy(() => import("@/pages/admin/settings/giftcode").then(m => ({ default: m.GiftcodeSettings })));
-const RoleRankSettings = lazy(() => import("@/pages/admin/settings/rolerank").then(m => ({ default: m.RoleRankSettings })));
+const XpSettings = lazy(() => import("@/pages/admin/settings/xp").then(m => ({ default: m.XpSettings })));
+const MusicSettings = lazy(() => import("@/pages/admin/settings/music").then(m => ({ default: m.MusicSettings })));
+const CodingSettings = lazy(() => import("@/pages/admin/settings/coding").then(m => ({ default: m.CodingSettings })));
+const GameSettings = lazy(() => import("@/pages/admin/settings/game").then(m => ({ default: m.GameSettings })));
 const ChatbotSettings = lazy(() => import("@/pages/admin/settings/chatbot").then(m => ({ default: m.ChatbotSettings })));
-const MemorySettings = lazy(() => import("@/pages/admin/settings/memory").then(m => ({ default: m.MemorySettings })));
 const MusicLayout = lazy(() => import("@/components/layout/music-layout").then(m => ({ default: m.MusicLayout })));
 const MusicSelectPage = lazy(() => import("@/pages/music-select").then(m => ({ default: m.MusicSelectPage })));
 const MusicPage = lazy(() => import("@/pages/music").then(m => ({ default: m.MusicPage })));
@@ -77,14 +77,20 @@ export const router = createBrowserRouter([
         path: ":guildId/settings",
         element: <Lazy><GuildSettingsLayout /></Lazy>,
         children: [
-          { index: true, element: <Lazy><WelcomeSettings /></Lazy> },
-          { path: "welcome", element: <Lazy><WelcomeSettings /></Lazy> },
-          { path: "notifications", element: <Lazy><NotificationsSettings /></Lazy> },
+          { index: true, element: <Lazy><GeneralSettings /></Lazy> },
           { path: "general", element: <Lazy><GeneralSettings /></Lazy> },
-          { path: "giftcode", element: <Lazy><GiftcodeSettings /></Lazy> },
-          { path: "rolerank", element: <Lazy><RoleRankSettings /></Lazy> },
-          { path: "chatbot", element: <Lazy><ChatbotSettings /></Lazy> },
-          { path: "memory", element: <Lazy><MemorySettings /></Lazy> },
+          { path: "welcome", element: <Lazy><WelcomeSettings /></Lazy> },
+          { path: "xp", element: <Lazy><XpSettings /></Lazy> },
+          { path: "music", element: <Lazy><MusicSettings /></Lazy> },
+          { path: "coding", element: <Lazy><CodingSettings /></Lazy> },
+          { path: "game", element: <Lazy><GameSettings /></Lazy> },
+          { path: "ai", element: <Lazy><ChatbotSettings /></Lazy> },
+          // Backward-compatible redirects for legacy settings URLs
+          { path: "notifications", element: <Navigate to="../coding" replace /> },
+          { path: "rolerank", element: <Navigate to="../xp" replace /> },
+          { path: "giftcode", element: <Navigate to="../game" replace /> },
+          { path: "chatbot", element: <Navigate to="../ai" replace /> },
+          { path: "memory", element: <Navigate to="../ai?tab=memory" replace /> },
         ],
       },
     ],

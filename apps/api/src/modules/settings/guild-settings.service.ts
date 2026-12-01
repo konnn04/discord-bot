@@ -115,7 +115,7 @@ export class GuildSettingsService implements OnModuleInit {
     guildId: string,
     feature: keyof GuildSettings['features'],
   ): boolean {
-    return this.get(guildId).features[feature];
+    return Boolean(this.get(guildId).features[feature]);
   }
 
   private async save(guildId: string, settings: GuildSettings): Promise<void> {

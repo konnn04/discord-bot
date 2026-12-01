@@ -144,10 +144,39 @@ export class GuildsService {
     guildId: string,
     partial: Partial<GuildSettings>,
   ): GuildSettings {
-    if (!this.discordService.client.guilds.cache.has(guildId)) {
+    const guild = this.discordService.client.guilds.cache.get(guildId);
+    if (!guild) {
       throw new NotFoundException(`Guild ${guildId} not found`);
     }
-    return this.guildSettings.update(guildId, partial);
+
+    const sanitized: Partial<GuildSettings> = { ...partial };
+
+    if (sanitized.xp) {
+      const nextXp = { ...sanitized.xp };
+      if (typeof nextXp.messageCooldown === 'number') {
+        nextXp.messageCooldown = Math.max(60, nextXp.messageCooldown);
+      }
+      if (nextXp.levelUpMode) {
+        nextXp.levelUpNotification = nextXp.levelUpMode !== 'off';
+      }
+      sanitized.xp = nextXp;
+    }
+
+    if (sanitized.music && typeof sanitized.music.autoLeaveTimeout === 'number') {
+      sanitized.music = {
+        ...sanitized.music,
+        autoLeaveTimeout: Math.max(0, sanitized.music.autoLeaveTimeout),
+      };
+    }
+
+    if ('botNickname' in sanitized && guild.members.me) {
+      const nick = sanitized.botNickname?.trim() || null;
+      void guild.members.me.setNickname(nick).catch(() => {
+        // Bot may lack ChangeNickname permission
+      });
+    }
+
+    return this.guildSettings.update(guildId, sanitized);
   }
 
   /** Get chatbot providers, models, and ENV defaults for the guild UI */
@@ -489,14 +518,14 @@ export class GuildsService {
   }
 
   /** Kick a member */
-  async kickMember(guildId: string, memberId: string) {
+  async kickMember(guildId: string, memberId: string, reason?: string) {
     const guild = this.discordService.client.guilds.cache.get(guildId);
     if (!guild) throw new NotFoundException(`Guild ${guildId} not found`);
 
     const member = guild.members.cache.get(memberId);
     if (!member) throw new NotFoundException(`Member ${memberId} not found`);
 
-    await member.kick('Kicked from web dashboard');
+    await member.kick(reason?.trim() || 'Kicked from web dashboard');
     return { success: true };
   }
 
@@ -505,6 +534,7 @@ export class GuildsService {
     guildId: string,
     memberId: string,
     minutes: number | null,
+    reason?: string,
   ) {
     const guild = this.discordService.client.guilds.cache.get(guildId);
     if (!guild) throw new NotFoundException(`Guild ${guildId} not found`);
@@ -513,11 +543,17 @@ export class GuildsService {
     if (!member) throw new NotFoundException(`Member ${memberId} not found`);
 
     if (!minutes || minutes <= 0) {
-      await member.timeout(null, 'Timeout removed from web dashboard');
+      await member.timeout(
+        null,
+        reason?.trim() || 'Timeout removed from web dashboard',
+      );
       return { success: true, message: 'Đã xóa timeout' };
     }
 
-    await member.timeout(minutes * 60 * 1000, 'Timed out from web dashboard');
+    await member.timeout(
+      minutes * 60 * 1000,
+      reason?.trim() || 'Timed out from web dashboard',
+    );
     return { success: true, message: `Đã timeout ${minutes} phút` };
   }
 

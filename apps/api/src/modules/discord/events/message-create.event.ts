@@ -12,7 +12,10 @@ const messageCreateEvent: EventHandler = {
     if (message.author.bot) return;
 
     if (deps?.prisma && message.guildId) {
-      void (async () => {
+      const stalkerEnabled =
+        deps?.guildSettings?.get(message.guildId)?.features?.stalker ?? true;
+      if (stalkerEnabled)
+        void (async () => {
         let prefix = 'f!';
         if (deps?.guildSettings) {
           prefix = deps.guildSettings.getPrefix(message.guildId!);

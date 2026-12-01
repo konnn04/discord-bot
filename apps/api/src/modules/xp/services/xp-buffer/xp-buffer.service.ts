@@ -291,19 +291,25 @@ export class XpBufferService implements OnModuleDestroy {
       // Get the guild settings for the level-up channel and message
       const settings = this.guildSettings.get(guildId);
 
-      // Check if notifications are enabled
-      if (!settings.xp.levelUpNotification) return;
+      // Resolve effective notification mode (default: off)
+      const mode =
+        settings.xp.levelUpMode ??
+        (settings.xp.levelUpNotification
+          ? settings.xp.levelUpChannelId
+            ? 'fixed_channel'
+            : 'last_channel'
+          : 'off');
 
-      const channelId = settings.xp.levelUpChannelId;
+      if (mode === 'off') return;
+
       const template =
         settings.xp.levelUpMessage ||
         '🎉 Chúc mừng {user} đã đạt level **{level}**!';
 
-      // Find the channel to send to: configured channel -> last message channel -> fallback to nothing
-      let channelIdToSend = channelId;
-      if (!channelIdToSend && lastChannelId) {
-        channelIdToSend = lastChannelId;
-      }
+      const channelIdToSend =
+        mode === 'fixed_channel'
+          ? settings.xp.levelUpChannelId
+          : lastChannelId ?? null;
 
       const channel = channelIdToSend
         ? guild.channels.cache.get(channelIdToSend)

@@ -28,8 +28,20 @@ export interface GlobalSettings {
   };
 }
 
+export type ChatbotToolPermissionMode = 'off' | 'everyone' | 'admin' | 'role';
+
+export interface ChatbotToolPermission {
+  mode: ChatbotToolPermissionMode;
+  roleId?: string | null;
+}
+
+export type LevelUpNotificationMode = 'off' | 'last_channel' | 'fixed_channel';
+
+export type MusicPreferredApi = 'youtube' | 'spotify';
+
 export interface GuildSettings {
   guildId: string;
+  botNickname?: string | null;
   prefix: string;
   language: string;
 
@@ -42,6 +54,8 @@ export interface GuildSettings {
     tagMembersInVoice: boolean;
     dailyLeetCode: boolean;
     leetcodeContest: boolean;
+    stalker?: boolean;
+    music?: boolean;
   };
 
   // Welcome configuration
@@ -72,8 +86,9 @@ export interface GuildSettings {
   xp: {
     xpPerMessage: number;
     xpPerVoiceMinute: number;
-    messageCooldown: number; // Cooldown in seconds
-    levelUpNotification: boolean; // Enable/disable level up messages
+    messageCooldown: number; // Cooldown in seconds (min 60)
+    levelUpNotification: boolean; // Legacy boolean — kept in sync with levelUpMode
+    levelUpMode?: LevelUpNotificationMode; // 'off' | 'last_channel' | 'fixed_channel'
     levelUpChannelId: string | null;
     levelUpMessage: string | null; // Supports {user}, {level} placeholders
     ignoredChannels: string[];
@@ -83,6 +98,7 @@ export interface GuildSettings {
   // Voice channel settings
   voice: {
     channelTimeout: number; // seconds — auto-disconnect AFK
+    enableStartDialog?: boolean; // Bật/tắt hộp thoại bắt đầu trong voice
   };
 
   // Moderation
@@ -108,8 +124,10 @@ export interface GuildSettings {
 
   // Music Settings
   music: {
+    enabled?: boolean;
     defaultVolume: number;
-    autoLeaveTimeout: number; // seconds
+    autoLeaveTimeout: number; // seconds (0 = never auto-leave)
+    preferredApi?: MusicPreferredApi;
   };
 
   // LeetCode Settings
@@ -141,9 +159,22 @@ export interface GuildSettings {
     model?: string;
     apiKey?: string;
     baseUrl?: string;
+    /** Legacy flat allowlist — kept for backward compatibility. */
     allowedTools: string[]; // ids from CHATBOT_TOOLS
+    /** Granular RBAC per-tool permission: off | everyone | admin | role */
+    toolPermissions?: Record<string, ChatbotToolPermission>;
     readImages?: boolean; // Tự động đọc và phân tích hình ảnh đính kèm (Vision)
     compressImages?: boolean; // Tự động nén và tối ưu kích thước ảnh trước khi gửi đến AI
+    historyLimit?: number; // Số tin nhắn lịch sử kênh lấy kèm mặc định (default: 10)
+    maxToolRounds?: number; // Số chu kỳ function calling tối đa (default: 3)
+    maxToolsPerRound?: number; // Số hàm tối đa được gọi trong 1 chu kỳ (default: 5)
+    maxReplyChunkLength?: number; // Giới hạn ký tự tối đa mỗi tin nhắn gửi ra Discord (default: 1500)
+    rag?: {
+      enabled: boolean;
+      topK: number;
+      minScore: number;
+      autoRemember: boolean;
+    };
   };
 }
 
@@ -326,7 +357,39 @@ export const CHATBOT_TOOLS: ChatbotToolMeta[] = [
       'Đọc và tóm tắt nội dung một trang web khi người dùng gửi kèm link cụ thể.',
     risky: false,
   },
+  {
+    id: 'create_file',
+    label: 'Tạo & gửi tệp đính kèm',
+    description:
+      'Tạo file tạm (HTML, CSS, JS, code dài, JSON, Markdown...) và gửi đính kèm trực tiếp vào tin nhắn Discord.',
+    risky: false,
+  },
+  {
+    id: 'get_xp_rank',
+    label: 'Xem cấp độ / XP thành viên',
+    description: 'Tra cứu level, điểm kinh nghiệm và thứ hạng của thành viên trong server.',
+    risky: false,
+  },
+  {
+    id: 'get_leaderboard',
+    label: 'Xem bảng xếp hạng XP',
+    description: 'Lấy top thành viên có điểm kinh nghiệm cao nhất trong server.',
+    risky: false,
+  },
 ];
+
+/** Resolve effective permission for a chatbot tool (migrates legacy allowedTools seamlessly). */
+export function resolveToolPermission(
+  chatbot: GuildSettings['chatbot'] | undefined,
+  toolId: string,
+): ChatbotToolPermission {
+  const explicit = chatbot?.toolPermissions?.[toolId];
+  if (explicit) return explicit;
+  if (chatbot?.allowedTools?.includes(toolId)) {
+    return { mode: 'everyone', roleId: null };
+  }
+  return { mode: 'off', roleId: null };
+}
 
 /** Metadata for a game the giftcode system supports (rendered in the UI). */
 export interface GiftcodeGameMeta {
@@ -429,6 +492,7 @@ export function createDefaultGuildSettings(guildId: string): GuildSettings {
 
   return {
     guildId,
+    botNickname: null,
     prefix: 'f!',
     language: 'vi',
     features: {
@@ -440,6 +504,8 @@ export function createDefaultGuildSettings(guildId: string): GuildSettings {
       tagMembersInVoice: false,
       dailyLeetCode: false,
       leetcodeContest: false,
+      stalker: true,
+      music: true,
     },
     welcome: {
       channelId: null,
@@ -495,6 +561,7 @@ export function createDefaultGuildSettings(guildId: string): GuildSettings {
       xpPerVoiceMinute: 10,
       messageCooldown: 60,
       levelUpNotification: false,
+      levelUpMode: 'off',
       levelUpChannelId: null,
       levelUpMessage: '🎉 Chúc mừng {user} đã đạt level **{level}**!',
       ignoredChannels: [],
@@ -502,6 +569,7 @@ export function createDefaultGuildSettings(guildId: string): GuildSettings {
     },
     voice: {
       channelTimeout: 300,
+      enableStartDialog: false,
     },
     moderation: {
       logChannelId: null,
@@ -515,8 +583,10 @@ export function createDefaultGuildSettings(guildId: string): GuildSettings {
       games: [],
     },
     music: {
+      enabled: true,
       defaultVolume: 80,
-      autoLeaveTimeout: 120, // 2 minutes
+      autoLeaveTimeout: 120, // 2 minutes (0 = never leave)
+      preferredApi: 'youtube',
     },
     dailyLeetCode: {
       channelId: null,
@@ -538,9 +608,25 @@ export function createDefaultGuildSettings(guildId: string): GuildSettings {
       baseUrl: defaultBaseUrl,
       apiKey: '',
       // Safe, read-only + music tools enabled by default; risky ones opt-in.
-      allowedTools: ['get_giftcode', 'guild_info', 'play_music'],
+      allowedTools: ['get_giftcode', 'guild_info', 'play_music', 'create_file'],
+      toolPermissions: {
+        get_giftcode: { mode: 'everyone', roleId: null },
+        guild_info: { mode: 'everyone', roleId: null },
+        play_music: { mode: 'everyone', roleId: null },
+        create_file: { mode: 'everyone', roleId: null },
+      },
       readImages: true,
       compressImages: true,
+      historyLimit: 10,
+      maxToolRounds: 3,
+      maxToolsPerRound: 5,
+      maxReplyChunkLength: 1500,
+      rag: {
+        enabled: true,
+        topK: 8,
+        minScore: 0.35,
+        autoRemember: true,
+      },
     },
   };
 }

@@ -1,3 +1,5 @@
+import type { ChatbotToolPermission } from 'shared/src/types/settings.types';
+
 export interface ProviderInfo {
   id: 'agentrouter' | 'gemini' | 'deepseek';
   name: string;
@@ -23,8 +25,17 @@ export interface ChatbotFormState {
   apiKey: string;
   baseUrl: string;
   allowedTools: string[];
+  toolPermissions: Record<string, ChatbotToolPermission>;
   readImages: boolean;
   compressImages: boolean;
+  historyLimit: number;
+  maxToolRounds: number;
+  maxToolsPerRound: number;
+  maxReplyChunkLength: number;
+  ragEnabled: boolean;
+  ragTopK: number;
+  ragMinScore: number;
+  ragAutoRemember: boolean;
 }
 
 export interface TestResult {
