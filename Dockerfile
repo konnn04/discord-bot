@@ -1,4 +1,4 @@
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 
 # Build tools for native modules (sodium-native, @discordjs/opus)
 RUN apk add --no-cache python3 make g++
@@ -23,24 +23,26 @@ FROM builder AS web-builder
 RUN pnpm --filter web build
 
 # ── API runner ───────────────────────────────────────────
-FROM node:20-alpine AS runner
+FROM node:22-alpine AS runner
 
 # ffmpeg is required by @discordjs/voice for audio encoding
 RUN apk add --no-cache ffmpeg
 
+ENV NODE_ENV=production
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
 RUN corepack enable
 
 WORKDIR /app
 
-# Copy essential package files
+# Copy workspace manifests so pnpm lockfile importers match 100%
 COPY --from=builder /app/package.json /app/pnpm-workspace.yaml /app/pnpm-lock.yaml ./
 COPY --from=builder /app/apps/api/package.json ./apps/api/
+COPY --from=builder /app/apps/web/package.json ./apps/web/
 COPY --from=builder /app/packages/shared/package.json ./packages/shared/
 
-# Install production dependencies only
-RUN pnpm install --prod --frozen-lockfile
+# Install production dependencies for api & shared
+RUN pnpm install --prod --frozen-lockfile --filter api...
 
 # Copy built artifacts
 COPY --from=builder /app/packages/shared/dist ./packages/shared/dist
@@ -57,6 +59,4 @@ RUN pnpm --filter api exec prisma generate
 EXPOSE 3000
 
 # Start: push schema then run NestJS
-CMD sh -c "pnpm --filter api exec prisma db push --accept-data-loss && pnpm --filter api start:prod"
-
-
+CMD ["sh", "-c", "pnpm --filter api exec prisma db push --accept-data-loss && pnpm --filter api start:prod"]

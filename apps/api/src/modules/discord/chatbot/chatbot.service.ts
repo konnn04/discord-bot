@@ -45,17 +45,29 @@ export class ChatbotService {
   }
 
   private loadSystemPrompt(): string {
-    const dir = process.env.CHATBOT_PROMPTS_DIR || join(__dirname, 'prompts');
-    try {
-      const files = readdirSync(dir)
-        .filter((f) => f.endsWith('.md'))
-        .sort();
-      const parts = files.map((f) => readFileSync(join(dir, f), 'utf8'));
-      const joined = parts.join('\n\n').trim();
-      return joined || DEFAULT_SYSTEM_PROMPT;
-    } catch {
-      return DEFAULT_SYSTEM_PROMPT;
+    const candidates = [
+      process.env.CHATBOT_PROMPTS_DIR,
+      join(__dirname, 'prompts'),
+      join(__dirname, '../../../../../modules/discord/chatbot/prompts'),
+      join(process.cwd(), 'src/modules/discord/chatbot/prompts'),
+      join(process.cwd(), 'dist/apps/api/src/modules/discord/chatbot/prompts'),
+      join(process.cwd(), 'dist/modules/discord/chatbot/prompts'),
+    ].filter((d): d is string => Boolean(d));
+
+    for (const dir of candidates) {
+      try {
+        const files = readdirSync(dir)
+          .filter((f) => f.endsWith('.md'))
+          .sort();
+        if (files.length === 0) continue;
+        const parts = files.map((f) => readFileSync(join(dir, f), 'utf8'));
+        const joined = parts.join('\n\n').trim();
+        if (joined) return joined;
+      } catch {
+        // try next candidate directory
+      }
     }
+    return DEFAULT_SYSTEM_PROMPT;
   }
 
   private async extractAndCompressImages(
@@ -235,8 +247,7 @@ export class ChatbotService {
       historyLimit,
     );
 
-    const personaPrompt =
-      chatbot.persona?.trim() || DEFAULT_CHATBOT_PERSONA;
+    const personaPrompt = chatbot.persona?.trim() || DEFAULT_CHATBOT_PERSONA;
 
     const systemWithContext =
       `## Server-Specific Bot Persona & Addressing Style\n${personaPrompt}\n\n` +

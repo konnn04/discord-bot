@@ -1,14 +1,20 @@
 packages:
   - apps/*
   - packages/*
+verifyDepsBeforeRun: false
+overrides:
+  '@hono/node-server': 1.19.13
+  fast-uri: 3.1.2
+  hono: 4.12.18
+  tar: 7.5.11
 allowBuilds:
   '@discordjs/opus': false
   '@nestjs/core': false
-  '@prisma/engines': false
+  '@prisma/engines': true
   '@scarf/scarf': false
   esbuild: false
   msgpackr-extract: false
   msw: false
-  prisma: false
+  prisma: true
   sharp: false
   unrs-resolver: false
