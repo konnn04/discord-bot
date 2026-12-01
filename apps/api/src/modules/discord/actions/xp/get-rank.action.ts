@@ -1,4 +1,25 @@
-import { ok, fail, type ActionContext, type ActionResult } from '../types';
+import {
+  ok,
+  fail,
+  type ActionContext,
+  type ActionResult,
+  type ToolSchema,
+} from '../types';
+
+export const getRankToolSchema: ToolSchema = {
+  name: 'get_xp_rank',
+  description:
+    'Xem level, điểm kinh nghiệm (XP) và thứ hạng của một thành viên trong server (để trống user_id để xem của chính người đang hỏi).',
+  parameters: {
+    type: 'object',
+    properties: {
+      user_id: {
+        type: 'string',
+        description: 'Discord User ID cần tra cứu (tùy chọn).',
+      },
+    },
+  },
+};
 
 export interface RankData {
   level: number;

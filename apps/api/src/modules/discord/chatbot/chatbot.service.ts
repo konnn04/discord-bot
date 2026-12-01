@@ -1,34 +1,39 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { Logger } from '@nestjs/common';
-import { AttachmentBuilder, type Message } from 'discord.js';
+import type { Message } from 'discord.js';
 import type { GuildSettings } from 'shared/src/types/settings.types';
+import {
+  AI_OUTPUT_SCHEMA_INSTRUCTION,
+  type AiRetrievedMemory,
+} from 'shared/src/types/ai-protocol.types';
 import sharp from 'sharp';
 import {
-  llmChat,
   isProviderConfigured,
   type LlmMessage,
   type LlmImage,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  type LlmProvider,
   type LlmTool,
 } from './llm-client';
-import { CHAT_TOOLS } from './tools';
-import { buildReplyParts } from './message-splitter';
 import { getGuildMemoryService } from './memory.service';
+import { buildAiRequestPayload, isMemberAdmin } from './ai-context.builder';
+import type { TrustedToolContext } from './tools/base-ai-tool';
+import { getAiToolRegistry } from './tools/tool-registry';
+import { ToolExecutionEngine } from './tool-executor';
+import {
+  dispatchAiResponse,
+  parseAiResponsePayload,
+} from './response-dispatcher';
 
 const DEFAULT_SYSTEM_PROMPT =
   'Bạn là FoxyBot, trợ lý thân thiện trong server Discord. Trả lời ngắn gọn, ' +
   'vui vẻ bằng ngôn ngữ của người dùng (mặc định tiếng Việt). Chỉ dùng công cụ ' +
   'khi cần và khi được cấp quyền.';
 
-const MEMORY_LIMIT = 10;
-const MAX_TOOL_ROUNDS = 4;
-
 export class ChatbotService {
   private readonly logger = new Logger(ChatbotService.name);
   private systemPrompt: string;
-  private memory = new Map<string, LlmMessage[]>();
+  private readonly toolRegistry = getAiToolRegistry();
+  private readonly toolExecutor = new ToolExecutionEngine(this.toolRegistry);
 
   constructor() {
     this.systemPrompt = this.loadSystemPrompt();
@@ -129,12 +134,12 @@ export class ChatbotService {
   }
 
   async handleMention(message: Message, deps: any): Promise<void> {
-    if (!message.guildId) return;
+    if (!message.guildId || !message.guild) return;
     const settings = deps?.guildSettings?.get(message.guildId) as
       | GuildSettings
       | undefined;
     const chatbot = settings?.chatbot;
-    if (!chatbot?.enabled) return;
+    if (!chatbot?.enabled || !settings) return;
 
     const provider = chatbot.provider ?? 'gemini';
     if (!isProviderConfigured(provider, chatbot.apiKey)) {
@@ -152,7 +157,7 @@ export class ChatbotService {
       compressImages,
     );
 
-    const rawUserText = this.stripMention(message).slice(0, 1500);
+    const rawUserText = this.stripMention(message).slice(0, 2000);
     const userText =
       rawUserText ||
       (images.length > 0
@@ -161,68 +166,87 @@ export class ChatbotService {
 
     if (!userText && images.length === 0) return;
 
-    const allowed = new Set(chatbot.allowedTools ?? []);
-    const tools: LlmTool[] = Object.entries(CHAT_TOOLS)
-      .filter(([id]) => allowed.has(id))
-      .map(([, t]) => t.meta);
-
-    const channelMem = this.memory.get(message.channelId) ?? [];
-    const voiceState = message.member?.voice?.channel;
-    const userContext = [
-      `Người dùng hiện tại: ${message.author.username} (ID: ${message.author.id})`,
-      voiceState
-        ? `Đang trong kênh thoại: #${voiceState.name}`
-        : 'KHÔNG ở trong kênh thoại nào.',
-    ].join('\n');
-
-    // Retrieve relevant guild-scoped memories
-    const memoryService = getGuildMemoryService(deps?.prisma);
-    const mentionedUserIds = [...message.mentions.users.keys()];
-    const relevantMemories = await memoryService.findRelevantMemories(
-      message.guildId,
-      userText,
-      [message.author.id, ...mentionedUserIds],
-      8,
+    // 1. Build hard-injected TrustedToolContext (immune to prompt injection)
+    const senderRoleIds = new Set<string>(
+      message.member ? [...message.member.roles.cache.keys()] : [],
     );
+    const trustedCtx: TrustedToolContext = {
+      message,
+      guild: message.guild,
+      sender: message.member ?? null,
+      senderId: message.author.id,
+      senderIsAdmin: isMemberAdmin(message.member),
+      senderRoleIds,
+      settings,
+      deps,
+      generatedFiles: [],
+    };
 
-    let memoryContext = '';
-    if (relevantMemories.length > 0) {
-      const lines = relevantMemories.map((m) => `- [${m.key}]: ${m.value}`);
-      memoryContext = `\n\n## Ký ức đã lưu của server này (Guild Memories)\n${lines.join('\n')}`;
+    // 2. Layer-1 RBAC: filter permitted tools for this specific sender
+    const permittedTools: LlmTool[] =
+      this.toolRegistry.getPermittedSchemas(trustedCtx);
+
+    // 3. Retrieve RAG memories from PostgreSQL (vector + entity + lexical hybrid)
+    const memoryService = getGuildMemoryService(deps?.prisma);
+    const ragCfg = chatbot.rag ?? {
+      enabled: true,
+      topK: 8,
+      minScore: 0.35,
+      autoRemember: true,
+    };
+    const embedOpts = {
+      provider,
+      apiKey: chatbot.apiKey,
+      baseUrl: chatbot.baseUrl,
+    };
+
+    let retrievedMemories: AiRetrievedMemory[] = [];
+    if (ragCfg.enabled) {
+      const mentionedUserIds = [...message.mentions.users.keys()];
+      const relevant = await memoryService.retrieveRagMemories(
+        message.guildId,
+        userText,
+        [message.author.id, ...mentionedUserIds],
+        {
+          topK: ragCfg.topK ?? 8,
+          minScore: ragCfg.minScore ?? 0.35,
+          embedOpts,
+        },
+      );
+      retrievedMemories = relevant.map((m) => ({
+        key: m.key,
+        category: m.category ?? 'fact',
+        value: m.value,
+        score: m.score,
+      }));
     }
 
-    const formatInstruction =
-      '\n\n## Định dạng phản hồi JSON\n' +
-      'Bạn PHẢI luôn trả về kết quả bằng một đối tượng JSON hợp lệ duy nhất có cấu trúc:\n' +
-      '{\n' +
-      '  "answer": "Nội dung trả lời người dùng bằng tiếng Việt tự nhiên, thân thiện...",\n' +
-      '  "remember": [\n' +
-      '    { "key": "từ khoá hoặc ID/nickname (ví dụ: konnn, 732157441889927239)", "value": "thông tin cần nhớ về người/sự kiện này" }\n' +
-      '  ],\n' +
-      '  "sources": ["tên các công cụ hoặc ký ức đã tham khảo"]\n' +
-      '}\n' +
-      'Lưu ý: Nếu không có gì mới cần ghi nhớ, để "remember": []. Không đưa thêm văn bản ngoài khối JSON.';
+    // 4. Build Structured Input JSON Payload (sender, attachments, replyAttach, chatHistory, context, memories)
+    const historyLimit = chatbot.historyLimit ?? 10;
+    const requestPayload = await buildAiRequestPayload(
+      message,
+      userText,
+      retrievedMemories,
+      historyLimit,
+    );
 
     const systemWithContext =
-      `${this.systemPrompt}\n\n## Trạng thái hiện tại\n${userContext}` +
-      memoryContext +
-      this.buildToolSection(tools) +
-      formatInstruction;
+      `${this.systemPrompt}` +
+      this.buildToolSection(permittedTools) +
+      `\n\n${AI_OUTPUT_SCHEMA_INSTRUCTION}`;
 
     const userMessage: LlmMessage = {
       role: 'user',
-      content: userText,
+      content: JSON.stringify(requestPayload),
       images: images.length > 0 ? images : undefined,
     };
 
     const messages: LlmMessage[] = [
       { role: 'system', content: systemWithContext },
-      ...channelMem,
       userMessage,
     ];
 
-    // Discord's typing indicator only lasts ~10s — keep it alive for as long as
-    // we're still reasoning/calling tools, so it doesn't flicker off mid-thought.
+    // Keep Discord typing indicator alive while reasoning / calling tools
     let typingInterval: ReturnType<typeof setInterval> | null = null;
     if ('sendTyping' in message.channel) {
       await message.channel.sendTyping().catch(() => {});
@@ -234,65 +258,28 @@ export class ChatbotService {
     }
 
     let finalText: string | null = null;
+    let traces: Awaited<
+      ReturnType<ToolExecutionEngine['runConversation']>
+    >['traces'] = [];
+
     try {
-      for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-        const result = await llmChat(provider, messages, tools, {
-          model: chatbot.model,
-          apiKey: chatbot.apiKey,
-          baseUrl: chatbot.baseUrl,
-        });
-
-        this.logger.debug(
-          `[${message.guildId}/${message.channelId}] round=${round} provider=${provider} model=${chatbot.model ?? '(default)'} ` +
-            `textLen=${result.text?.length ?? 'null'} toolCalls=${result.toolCalls.map((c) => c.name).join(',') || 'none'}`,
-        );
-
-        if (!result.toolCalls.length) {
-          finalText = result.text;
-          break;
-        }
-
-        messages.push({
-          role: 'assistant',
-          content: result.text ?? '',
-          toolCalls: result.toolCalls,
-        });
-
-        // Run every tool call requested in this round concurrently — independent
-        // lookups (giftcode, member info, etc.) shouldn't wait on each other.
-        const toolResults = await Promise.all(
-          result.toolCalls.map(async (call) => {
-            const tool = CHAT_TOOLS[call.name];
-            let output: string;
-            if (!tool || !allowed.has(call.name)) {
-              output = 'Công cụ này không được phép dùng.';
-            } else {
-              output = await Promise.resolve(
-                tool.handler(call.args, { message, deps }),
-              ).catch((e) => `Lỗi khi chạy công cụ: ${String(e)}`);
-            }
-            this.logger.debug(
-              `[${message.guildId}/${message.channelId}] tool=${call.name} args=${JSON.stringify(call.args)} output=${output.slice(0, 300)}`,
-            );
-            return { call, output };
-          }),
-        );
-
-        for (const { call, output } of toolResults) {
-          messages.push({
-            role: 'tool',
-            toolCallId: call.id,
-            name: call.name,
-            content: output,
-          });
-        }
-
-        if (round === MAX_TOOL_ROUNDS - 1) {
-          this.logger.warn(
-            `[${message.guildId}/${message.channelId}] hit MAX_TOOL_ROUNDS (${MAX_TOOL_ROUNDS}) without a final answer`,
-          );
-        }
-      }
+      const execResult = await this.toolExecutor.runConversation(
+        messages,
+        permittedTools,
+        trustedCtx,
+        {
+          provider,
+          chatOptions: {
+            model: chatbot.model,
+            apiKey: chatbot.apiKey,
+            baseUrl: chatbot.baseUrl,
+          },
+          maxRounds: chatbot.maxToolRounds ?? 3,
+          maxToolsPerRound: chatbot.maxToolsPerRound ?? 5,
+        },
+      );
+      finalText = execResult.finalText;
+      traces = execResult.traces;
     } catch (err) {
       const msg = String(err);
       this.logger.error(
@@ -317,75 +304,57 @@ export class ChatbotService {
       if (typingInterval) clearInterval(typingInterval);
     }
 
-    const structured = parseLlmStructuredOutput(finalText);
-    const replyAnswer =
-      structured.answer || 'Mình chưa có câu trả lời phù hợp.';
+    // 5. Parse Structured Output JSON
+    const structured = parseAiResponsePayload(finalText, traces);
 
-    this.logger.debug(
-      `[${message.guildId}/${message.channelId}] finalText=${JSON.stringify(finalText)} parsedAnswer=${JSON.stringify(structured.answer)}`,
-    );
-    if (!finalText || !structured.answer) {
-      this.logger.warn(
-        `[${message.guildId}/${message.channelId}] no usable answer from AI — finalText was ${finalText === null ? 'null' : 'empty/unparseable'}`,
-      );
-    }
-
-    if (structured.remember && structured.remember.length > 0) {
+    // 6. Persist newly extracted RAG memories (if enabled)
+    if (
+      ragCfg.autoRemember !== false &&
+      structured.remember &&
+      structured.remember.length > 0
+    ) {
       for (const item of structured.remember) {
         if (item.key && item.value) {
-          void memoryService.remember(message.guildId, item.key, item.value, {
-            source: 'ai',
-            authorId: message.author.id,
-            authorName: message.author.displayName || message.author.username,
-            channelId: message.channelId,
-          });
-        }
-      }
-    }
-
-    await this.sendReply(message, replyAnswer);
-
-    const mem = this.memory.get(message.channelId) ?? [];
-    mem.push({ role: 'user', content: userText });
-    mem.push({ role: 'assistant', content: replyAnswer });
-    while (mem.length > MEMORY_LIMIT) mem.shift();
-    this.memory.set(message.channelId, mem);
-  }
-
-  private async sendReply(message: Message, reply: string): Promise<void> {
-    const parts = buildReplyParts(reply);
-    let first = true;
-    for (const part of parts) {
-      try {
-        if (part.kind === 'text') {
-          if (first) await message.reply(part.content);
-          else await (message.channel as any).send(part.content);
-        } else {
-          const file = new AttachmentBuilder(
-            Buffer.from(part.content, 'utf8'),
+          void memoryService.remember(
+            message.guildId,
+            item.key,
+            item.value,
             {
-              name: part.filename,
+              source: 'ai',
+              authorId: message.author.id,
+              authorName: message.author.displayName || message.author.username,
+              channelId: message.channelId,
+            },
+            {
+              category: item.category ?? 'fact',
+              entityId: item.entityId ?? null,
+              importance: item.importance ?? 3,
+              embedOpts,
             },
           );
-          await (message.channel as any).send({ files: [file] });
         }
-        first = false;
-      } catch {
-        // ignore
       }
     }
+
+    // 7. Dispatch reply blocks, embeds, ref links, action buttons, and temp files
+    await dispatchAiResponse(
+      message,
+      structured,
+      trustedCtx.generatedFiles,
+      chatbot.maxReplyChunkLength ?? 1500,
+    );
   }
 
   private buildToolSection(tools: LlmTool[]): string {
     if (tools.length === 0) {
       return (
-        '\n\n## Công cụ được cấp quyền\n' +
-        'Hiện bạn KHÔNG được cấp công cụ nào. Trả lời bằng kiến thức của bạn và ' +
-        'đừng nhắc tới việc dùng công cụ.'
+        '\n\n## Công cụ được cấp quyền cho người nhắn hiện tại\n' +
+        'Người nhắn hiện tại KHÔNG có quyền dùng công cụ nào. Trả lời bằng kiến thức của bạn và ' +
+        'không gọi công cụ.'
       );
     }
     const lines = tools.map((t) => `- \`${t.name}\`: ${t.description}`);
-    return `\n\n## Công cụ được cấp quyền\n${lines.join('\n')}`;
+    return `\n\n## Công cụ được cấp quyền cho người nhắn hiện tại\n${lines.join('\n')}`;
   }
 
   private stripMention(message: Message): string {
@@ -403,6 +372,9 @@ export function getChatbotService(): ChatbotService {
   return _instance;
 }
 
+/**
+ * Legacy helper retained for backward compatibility with existing tests.
+ */
 export interface StructuredChatbotResponse {
   answer: string;
   remember?: Array<{ key: string; value: string }>;
@@ -412,68 +384,34 @@ export interface StructuredChatbotResponse {
 export function parseLlmStructuredOutput(
   text: string | null,
 ): StructuredChatbotResponse {
-  if (!text) return { answer: 'Mình chưa có câu trả lời phù hợp.' };
+  const parsed = parseAiResponsePayload(text);
+  const firstText = parsed.reply
+    .map((b) =>
+      b.type === 'text'
+        ? b.content
+        : b.type === 'embed'
+          ? [b.title, b.description].filter(Boolean).join('\n')
+          : b.caption || '',
+    )
+    .filter(Boolean)
+    .join('\n\n');
 
-  const trimmed = text.trim();
-
-  try {
-    const data = JSON.parse(trimmed);
-    if (
-      typeof data === 'object' &&
-      data !== null &&
-      typeof data.answer === 'string'
-    ) {
-      return {
-        answer: data.answer,
-        remember: Array.isArray(data.remember) ? data.remember : undefined,
-        sources: Array.isArray(data.sources) ? data.sources : undefined,
-      };
-    }
-  } catch {
-    // fallback to regex
-  }
-
-  const jsonMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
-  if (jsonMatch) {
-    try {
-      const data = JSON.parse(jsonMatch[1]);
-      if (
-        typeof data === 'object' &&
-        data !== null &&
-        typeof data.answer === 'string'
-      ) {
-        return {
-          answer: data.answer,
-          remember: Array.isArray(data.remember) ? data.remember : undefined,
-          sources: Array.isArray(data.sources) ? data.sources : undefined,
-        };
+  let sources: string[] | undefined;
+  if (text) {
+    const match = text.match(/"sources"\s*:\s*(\[[\s\S]*?\])/);
+    if (match) {
+      try {
+        const arr = JSON.parse(match[1]);
+        if (Array.isArray(arr)) sources = arr.map(String);
+      } catch {
+        // ignore
       }
-    } catch {
-      // fallback to brace match
     }
   }
 
-  const firstBrace = trimmed.indexOf('{');
-  const lastBrace = trimmed.lastIndexOf('}');
-  if (firstBrace !== -1 && lastBrace > firstBrace) {
-    try {
-      const sub = trimmed.slice(firstBrace, lastBrace + 1);
-      const data = JSON.parse(sub);
-      if (
-        typeof data === 'object' &&
-        data !== null &&
-        typeof data.answer === 'string'
-      ) {
-        return {
-          answer: data.answer,
-          remember: Array.isArray(data.remember) ? data.remember : undefined,
-          sources: Array.isArray(data.sources) ? data.sources : undefined,
-        };
-      }
-    } catch {
-      // fallback
-    }
-  }
-
-  return { answer: trimmed };
+  return {
+    answer: firstText || 'Mình chưa có câu trả lời phù hợp.',
+    remember: parsed.remember?.map((r) => ({ key: r.key, value: r.value })),
+    sources,
+  };
 }

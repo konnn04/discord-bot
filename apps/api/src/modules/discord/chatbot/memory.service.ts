@@ -1,11 +1,36 @@
 import { Logger } from '@nestjs/common';
 import type { PrismaService } from '../../prisma/prisma.service';
+import {
+  cosineSimilarity,
+  generateEmbedding,
+  type EmbeddingOptions,
+} from './embedding.service';
 
 export interface MemoryEntry {
   key: string;
   value: string;
+  category?: string;
+  entityId?: string | null;
+  importance?: number;
+  accessCount?: number;
+  lastAccessedAt?: Date | null;
+  embedding?: number[];
+  score?: number;
   metadata?: any;
   updatedAt?: Date;
+}
+
+export interface RememberOptions {
+  category?: string;
+  entityId?: string | null;
+  importance?: number;
+  embedOpts?: EmbeddingOptions;
+}
+
+export interface RagRetrievalOptions {
+  topK?: number;
+  minScore?: number;
+  embedOpts?: EmbeddingOptions;
 }
 
 /**
@@ -29,16 +54,28 @@ export class GuildMemoryService {
     return key.trim().toLowerCase().slice(0, 100);
   }
 
-  /** Save or update a memory entry strictly under the specified guildId */
+  /** Save or update a memory entry strictly under the specified guildId (with vector embedding) */
   async remember(
     guildId: string,
     key: string,
     value: string,
     metadata?: any,
+    options?: RememberOptions,
   ): Promise<void> {
     if (!guildId || !key || !value) return;
     const normKey = this.normalizeKey(key);
     const trimmedVal = value.trim().slice(0, 1500);
+    const category = options?.category || 'fact';
+    const entityId =
+      options?.entityId ??
+      (/^\d{17,20}$/.test(normKey) ? normKey : null);
+    const importance = Math.min(5, Math.max(1, options?.importance ?? 3));
+
+    // Generate vector embedding (best-effort; null if unconfigured)
+    const embedding = await generateEmbedding(
+      `${normKey}: ${trimmedVal}`,
+      options?.embedOpts,
+    ).catch(() => null);
 
     // 1. Update in-memory cache for fast local reads
     if (!this.memCache.has(guildId)) {
@@ -48,6 +85,10 @@ export class GuildMemoryService {
     guildMap.set(normKey, {
       key: normKey,
       value: trimmedVal,
+      category,
+      entityId,
+      importance,
+      embedding: embedding ?? undefined,
       metadata,
       updatedAt: new Date(),
     });
@@ -66,10 +107,18 @@ export class GuildMemoryService {
             guildId,
             key: normKey,
             value: trimmedVal,
+            category,
+            entityId,
+            importance,
+            embedding: embedding ?? [],
             metadata: metadata ?? undefined,
           },
           update: {
             value: trimmedVal,
+            category,
+            entityId,
+            importance,
+            ...(embedding ? { embedding } : {}),
             metadata: metadata ?? undefined,
           },
         });
@@ -192,47 +241,150 @@ export class GuildMemoryService {
     return results;
   }
 
+  /**
+   * Hybrid RAG Retrieval: combines exact entity/user ID match, dense vector cosine
+   * similarity (when embeddings are available), and lexical token overlap with
+   * importance weighting. Strictly isolated by guildId.
+   */
+  async retrieveRagMemories(
+    guildId: string,
+    text: string,
+    userMentions: string[] = [],
+    options?: RagRetrievalOptions,
+  ): Promise<MemoryEntry[]> {
+    if (!guildId) return [];
+    const topK = options?.topK ?? 8;
+    const minScore = options?.minScore ?? 0.2;
+
+    // 1. Load guild memories from DB (or cache fallback)
+    let pool: MemoryEntry[] = [];
+    if (this.prisma?.isConnected && this.prisma.guildMemory) {
+      try {
+        const rows = await this.prisma.guildMemory.findMany({
+          where: { guildId },
+          orderBy: { updatedAt: 'desc' },
+          take: 500,
+        });
+        pool = rows.map((r) => ({
+          key: r.key,
+          value: r.value,
+          category: r.category,
+          entityId: r.entityId,
+          importance: r.importance,
+          accessCount: r.accessCount,
+          lastAccessedAt: r.lastAccessedAt,
+          embedding: Array.isArray(r.embedding) ? r.embedding : [],
+          metadata: r.metadata,
+          updatedAt: r.updatedAt,
+        }));
+      } catch (err) {
+        this.logger.warn(`[Memory] RAG DB load failed: ${String(err)}`);
+      }
+    }
+
+    if (pool.length === 0) {
+      const cached = this.memCache.get(guildId);
+      if (cached) pool = Array.from(cached.values());
+    }
+    if (pool.length === 0) return [];
+
+    // 2. Compute query embedding only if at least one memory has an embedding
+    const hasVectors = pool.some((m) => m.embedding && m.embedding.length > 0);
+    const queryEmbedding = hasVectors
+      ? await generateEmbedding(text, options?.embedOpts).catch(() => null)
+      : null;
+
+    const mentionSet = new Set(userMentions.map((u) => u.toLowerCase()));
+    const queryTokens = text
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 2 && w.length <= 30);
+
+    // 3. Score every candidate via Hybrid Fusion
+    const scored: MemoryEntry[] = [];
+    for (const entry of pool) {
+      let score = 0;
+
+      // Exact entity / user ID match
+      if (
+        mentionSet.has(entry.key.toLowerCase()) ||
+        (entry.entityId && mentionSet.has(entry.entityId.toLowerCase()))
+      ) {
+        score += 0.6;
+      }
+
+      // Vector semantic similarity
+      if (
+        queryEmbedding &&
+        entry.embedding &&
+        entry.embedding.length === queryEmbedding.length
+      ) {
+        const sim = cosineSimilarity(queryEmbedding, entry.embedding);
+        score += sim * 0.85;
+      }
+
+      // Lexical token overlap
+      if (queryTokens.length > 0) {
+        const haystack = `${entry.key} ${entry.value}`.toLowerCase();
+        let hits = 0;
+        for (const tok of queryTokens) {
+          if (haystack.includes(tok)) hits++;
+        }
+        if (hits > 0) {
+          const lexical = Math.min(1, hits / Math.min(queryTokens.length, 4));
+          score += lexical * 0.55;
+        }
+      }
+
+      // Importance boost (0.9x .. 1.15x)
+      const imp = entry.importance ?? 3;
+      score *= 0.85 + imp * 0.06;
+
+      if (score >= minScore) {
+        scored.push({
+          ...entry,
+          score: Number(score.toFixed(3)),
+        });
+      }
+    }
+
+    scored.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+    const selected = scored.slice(0, topK);
+
+    // 4. Touch access stats asynchronously
+    if (
+      selected.length > 0 &&
+      this.prisma?.isConnected &&
+      this.prisma.guildMemory
+    ) {
+      const keys = selected.map((s) => s.key);
+      void this.prisma.guildMemory
+        .updateMany({
+          where: { guildId, key: { in: keys } },
+          data: {
+            accessCount: { increment: 1 },
+            lastAccessedAt: new Date(),
+          },
+        })
+        .catch(() => {});
+    }
+
+    return selected;
+  }
+
   /** Extract key terms from text (user IDs, mentions, nicknames, common words) to find matching memories */
   async findRelevantMemories(
     guildId: string,
     text: string,
     userMentions: string[] = [],
     limit = 8,
+    options?: Omit<RagRetrievalOptions, 'topK'>,
   ): Promise<MemoryEntry[]> {
-    if (!guildId) return [];
-
-    const candidates = new Set<string>();
-    for (const uid of userMentions) {
-      candidates.add(uid.toLowerCase());
-    }
-
-    // Extract potential names / keywords: tokens of length >= 2
-    const words = text
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-      .split(/\s+/)
-      .filter((w) => w.length >= 2 && w.length <= 30);
-
-    for (const w of words.slice(0, 15)) {
-      candidates.add(w);
-    }
-
-    const matched: MemoryEntry[] = [];
-    const seenKeys = new Set<string>();
-
-    for (const cand of candidates) {
-      if (matched.length >= limit) break;
-      const found = await this.search(guildId, cand, 2);
-      for (const item of found) {
-        if (!seenKeys.has(item.key)) {
-          seenKeys.add(item.key);
-          matched.push(item);
-          if (matched.length >= limit) break;
-        }
-      }
-    }
-
-    return matched;
+    return this.retrieveRagMemories(guildId, text, userMentions, {
+      ...options,
+      topK: limit,
+    });
   }
 
   /** Delete a memory key in a guild */

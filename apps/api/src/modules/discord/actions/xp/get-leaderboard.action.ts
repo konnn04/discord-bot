@@ -1,4 +1,25 @@
-import { ok, fail, type ActionContext, type ActionResult } from '../types';
+import {
+  ok,
+  fail,
+  type ActionContext,
+  type ActionResult,
+  type ToolSchema,
+} from '../types';
+
+export const getLeaderboardToolSchema: ToolSchema = {
+  name: 'get_leaderboard',
+  description: 'Xem bảng xếp hạng Top 10 XP của server theo toàn thời gian, tháng hoặc năm.',
+  parameters: {
+    type: 'object',
+    properties: {
+      type: {
+        type: 'string',
+        enum: ['all', 'month', 'year'],
+        description: 'Khoảng thời gian xếp hạng: all (toàn thời gian), month (tháng), year (năm).',
+      },
+    },
+  },
+};
 
 export type LeaderboardType = 'all' | 'month' | 'year';
 
