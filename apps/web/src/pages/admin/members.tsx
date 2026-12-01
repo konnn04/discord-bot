@@ -41,6 +41,8 @@ import { api } from "@/lib/api";
 import { API_ROUTES } from "@/lib/routes";
 import { STATUS_MAP, DEFAULT_PAGE_SIZE } from "@/lib/constants";
 import type { GuildMember } from "@/lib/types";
+import { confirmDialog } from "@/stores/confirm.store";
+import { toast } from "sonner";
 import { Search, CalendarDays, Clock, Shield, UserX } from "lucide-react";
 import { format, formatDistanceToNow } from "date-fns";
 import { vi } from "date-fns/locale";
@@ -103,6 +105,133 @@ export function MembersPage() {
     } catch {
       setMemberDetail(null);
     }
+  };
+
+  const handleKickMember = async (member: GuildMember) => {
+    if (!guildId) return;
+    await confirmDialog({
+      title: `Kick thành viên ${member.displayName}?`,
+      variant: "destructive",
+      description: (
+        <div className="space-y-1">
+          <p>
+            Bạn có chắc chắn muốn kick{" "}
+            <strong className="text-foreground">{member.displayName}</strong> (
+            <span className="font-mono text-xs">
+              @{member.username} • {member.id}
+            </span>
+            ) khỏi server?
+          </p>
+          <p className="text-xs text-destructive">
+            Hành động này sẽ đẩy thành viên ra khỏi server ngay lập tức.
+          </p>
+        </div>
+      ),
+      input: {
+        label: "Lý do (tùy chọn)",
+        placeholder: "Nhập lý do kick (hiển thị trong Audit Log)...",
+      },
+      confirmText: "Xác nhận Kick",
+      onConfirm: async ({ inputValue }) => {
+        try {
+          await api.post(API_ROUTES.GUILD_MEMBER_KICK(guildId, member.id), {
+            reason: inputValue || undefined,
+          });
+          toast.success(`Đã kick ${member.displayName} khỏi server.`);
+          queryClient.invalidateQueries({ queryKey: ["members", guildId] });
+          setSelectedMember(null);
+        } catch (err) {
+          toast.error(
+            err instanceof Error ? err.message : "Không thể kick thành viên này",
+          );
+          throw err;
+        }
+      },
+    });
+  };
+
+  const handleTimeoutMember = async (member: GuildMember) => {
+    if (!guildId) return;
+    await confirmDialog({
+      title: `Timeout thành viên ${member.displayName}?`,
+      variant: "warning",
+      description: (
+        <p>
+          Thành viên{" "}
+          <strong className="text-foreground">{member.displayName}</strong> (
+          <span className="font-mono text-xs">@{member.username}</span>) sẽ bị
+          tạm khóa nhắn tin, tương tác và tham gia kênh thoại trong thời gian đã
+          chọn.
+        </p>
+      ),
+      select: {
+        label: "Thời lượng timeout",
+        defaultValue: "60",
+        options: [
+          { label: "5 phút", value: "5" },
+          { label: "15 phút", value: "15" },
+          { label: "1 giờ", value: "60" },
+          { label: "6 giờ", value: "360" },
+          { label: "1 ngày (24 giờ)", value: "1440" },
+          { label: "1 tuần (7 ngày)", value: "10080" },
+        ],
+      },
+      input: {
+        label: "Lý do (tùy chọn)",
+        placeholder: "Nhập lý do timeout...",
+      },
+      confirmText: "Xác nhận Timeout",
+      onConfirm: async ({ selectValue, inputValue }) => {
+        const minutes = parseInt(selectValue || "60", 10) || 60;
+        try {
+          await api.post(API_ROUTES.GUILD_MEMBER_TIMEOUT(guildId, member.id), {
+            minutes,
+            reason: inputValue || undefined,
+          });
+          toast.success(`Đã timeout ${member.displayName} (${minutes} phút).`);
+          queryClient.invalidateQueries({ queryKey: ["members", guildId] });
+          setSelectedMember(null);
+        } catch (err) {
+          toast.error(
+            err instanceof Error
+              ? err.message
+              : "Không thể timeout thành viên này",
+          );
+          throw err;
+        }
+      },
+    });
+  };
+
+  const handleRemoveTimeout = async (member: GuildMember) => {
+    if (!guildId) return;
+    await confirmDialog({
+      title: `Gỡ timeout cho ${member.displayName}?`,
+      variant: "default",
+      description: (
+        <p>
+          Thành viên{" "}
+          <strong className="text-foreground">{member.displayName}</strong> sẽ
+          được khôi phục quyền nhắn tin và tham gia kênh thoại ngay lập tức.
+        </p>
+      ),
+      confirmText: "Gỡ timeout",
+      onConfirm: async () => {
+        try {
+          await api.post(API_ROUTES.GUILD_MEMBER_TIMEOUT(guildId, member.id), {
+            minutes: 0,
+          });
+          toast.success(`Đã gỡ timeout cho ${member.displayName}.`);
+          queryClient.invalidateQueries({ queryKey: ["members", guildId] });
+          setSelectedMember(null);
+        } catch (err) {
+          toast.error(
+            err instanceof Error ? err.message : "Không thể gỡ timeout",
+          );
+          throw err;
+        }
+      },
+    });
   };
 
   return (
@@ -272,8 +401,16 @@ export function MembersPage() {
                         </div>
                       </TableCell>
                       <TableCell>
-                        <Button variant="ghost" size="icon">
-                          <UserX className="h-4 w-4 text-muted-foreground" />
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          title="Kick thành viên"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleKickMember(member);
+                          }}
+                        >
+                          <UserX className="h-4 w-4 text-muted-foreground hover:text-destructive" />
                         </Button>
                       </TableCell>
                     </TableRow>
@@ -414,14 +551,7 @@ export function MembersPage() {
                 <Button
                   variant="destructive"
                   size="sm"
-                  onClick={async () => {
-                    if (!guildId) return;
-                    await api.post(
-                      API_ROUTES.GUILD_MEMBER_KICK(guildId, selectedMember.id),
-                    );
-                    queryClient.invalidateQueries({ queryKey: ["members", guildId] });
-                    setSelectedMember(null);
-                  }}
+                  onClick={() => void handleKickMember(selectedMember)}
                 >
                   <UserX className="mr-1.5 h-4 w-4" />
                   Kick
@@ -429,31 +559,15 @@ export function MembersPage() {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={async () => {
-                    if (!guildId) return;
-                    await api.post(
-                      API_ROUTES.GUILD_MEMBER_TIMEOUT(guildId, selectedMember.id),
-                      { minutes: 60 },
-                    );
-                    queryClient.invalidateQueries({ queryKey: ["members", guildId] });
-                    setSelectedMember(null);
-                  }}
+                  onClick={() => void handleTimeoutMember(selectedMember)}
                 >
                   <Shield className="mr-1.5 h-4 w-4" />
-                  Timeout 1h
+                  Timeout...
                 </Button>
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={async () => {
-                    if (!guildId) return;
-                    await api.post(
-                      API_ROUTES.GUILD_MEMBER_TIMEOUT(guildId, selectedMember.id),
-                      { minutes: 0 },
-                    );
-                    queryClient.invalidateQueries({ queryKey: ["members", guildId] });
-                    setSelectedMember(null);
-                  }}
+                  onClick={() => void handleRemoveTimeout(selectedMember)}
                 >
                   <Clock className="mr-1.5 h-4 w-4" />
                   Xóa timeout
