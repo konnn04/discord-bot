@@ -42,6 +42,7 @@ import {
   Settings,
   LogOut,
   Bot,
+  Bug,
   ChevronLeft,
   UserCog,
 } from "lucide-react";
@@ -82,6 +83,8 @@ export function AdminLayout() {
       crumbs.push({ label: "Tổng quan" });
     } else if (parts.includes("members")) {
       crumbs.push({ label: "Thành viên" });
+    } else if (parts.includes("debug") && !parts.includes("settings")) {
+      crumbs.push({ label: "Debug Toàn Hệ Thống" });
     } else if (parts.includes("settings")) {
       const gId = parts[1];
       const sectionId = parts[parts.indexOf("settings") + 1];
@@ -207,6 +210,17 @@ export function AdminLayout() {
                           <Link to="/admin/settings">
                             <UserCog className="h-4 w-4" />
                             <span>Cá nhân hóa</span>
+                          </Link>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                      <SidebarMenuItem>
+                        <SidebarMenuButton
+                          asChild
+                          isActive={location.pathname === "/admin/debug"}
+                        >
+                          <Link to="/admin/debug">
+                            <Bug className="h-4 w-4" />
+                            <span>Debug hệ thống</span>
                           </Link>
                         </SidebarMenuButton>
                       </SidebarMenuItem>

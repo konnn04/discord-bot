@@ -47,6 +47,68 @@ interface WelcomeDraft {
   welcome: GuildSettings["welcome"];
 }
 
+function renderPreviewText(raw: string | null | undefined, fallback: string) {
+  const text = (raw || fallback)
+    .replace(/\{user\.mention\}|\{user\}/g, "@Konnn")
+    .replace(/\{displayName\}/g, "Konnn")
+    .replace(/\{username\}/g, "konnn")
+    .replace(/\{server\}/g, "My Discord Server")
+    .replace(/\{memberCount\}/g, "128");
+  return text;
+}
+
+function DiscordTextPreview({
+  label,
+  content,
+  fallback,
+  subtitle,
+}: {
+  label: string;
+  content: string | null | undefined;
+  fallback: string;
+  subtitle?: string;
+}) {
+  return (
+    <div className="space-y-2.5">
+      <div className="flex items-center justify-between">
+        <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          {label}
+        </Label>
+        <Badge
+          variant="outline"
+          className="text-[11px] text-primary border-primary/30"
+        >
+          Thời gian thực
+        </Badge>
+      </div>
+      <div className="rounded-xl border border-zinc-800 bg-[#313338] p-4 text-zinc-100 shadow-sm">
+        {subtitle && (
+          <div className="mb-2 border-b border-zinc-700/70 pb-1.5 text-[11px] text-zinc-400">
+            {subtitle}
+          </div>
+        )}
+        <div className="flex items-start gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-500 text-xs font-bold text-white">
+            FB
+          </div>
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex items-center gap-1.5">
+              <span className="text-sm font-semibold text-white">FoxyBot</span>
+              <span className="rounded bg-[#5865F2] px-1 py-0.5 text-[10px] font-semibold uppercase text-white">
+                APP
+              </span>
+              <span className="text-[11px] text-zinc-400">Hôm nay lúc 12:00</span>
+            </div>
+            <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-zinc-200">
+              {renderPreviewText(content, fallback)}
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function WelcomeSettings() {
   const { data, setData, guildId } = useOutletContext<Ctx>();
   const [activeTab, setActiveTab] = useState<"canvas" | "embed" | "text">(
@@ -397,12 +459,13 @@ export function WelcomeSettings() {
               </div>
 
               {dmTab === "text" && (
-                <div className="space-y-4 rounded-xl border bg-card p-4">
+                <div className="grid grid-cols-1 gap-6 rounded-xl border bg-card p-4 lg:grid-cols-2">
+                  {/* Left: Editor */}
                   <div className="space-y-2">
                     <Label htmlFor="welcome-dm-message">Nội dung văn bản</Label>
                     <Textarea
                       id="welcome-dm-message"
-                      rows={4}
+                      rows={5}
                       value={dm.message ?? ""}
                       onChange={(e) =>
                         updateDm({ message: e.target.value || null })
@@ -427,6 +490,14 @@ export function WelcomeSettings() {
                       ))}
                     </div>
                   </div>
+
+                  {/* Right: Live Preview */}
+                  <DiscordTextPreview
+                    label="Xem trước Tin nhắn riêng (DM)"
+                    subtitle="Tin nhắn trực tiếp từ FoxyBot"
+                    content={dm.message}
+                    fallback="Cảm ơn bạn đã tham gia **{server}**! Chúc bạn có trải nghiệm vui vẻ."
+                  />
                 </div>
               )}
 
@@ -449,26 +520,57 @@ export function WelcomeSettings() {
             Tin nhắn thông báo khi một thành viên rời khỏi server
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="space-y-2">
-            <Label>Kênh thông báo tạm biệt</Label>
-            <GuildChannelSelect
-              guildId={guildId}
-              value={draft.welcome.leaveChannelId}
-              onChange={(leaveChannelId) => updateWelcome({ leaveChannelId })}
-            />
-          </div>
+        <CardContent>
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            {/* Left: Editor */}
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <Label>Kênh thông báo tạm biệt</Label>
+                <GuildChannelSelect
+                  guildId={guildId}
+                  value={draft.welcome.leaveChannelId}
+                  onChange={(leaveChannelId) => updateWelcome({ leaveChannelId })}
+                />
+              </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="leave-message">Nội dung tin nhắn tạm biệt</Label>
-            <Textarea
-              id="leave-message"
-              rows={3}
-              placeholder="Tạm biệt {displayName}, chúc bạn nhiều may mắn!"
-              value={draft.welcome.leaveMessage ?? ""}
-              onChange={(e) =>
-                updateWelcome({ leaveMessage: e.target.value || null })
-              }
+              <div className="space-y-2">
+                <Label htmlFor="leave-message">Nội dung tin nhắn tạm biệt</Label>
+                <Textarea
+                  id="leave-message"
+                  rows={4}
+                  placeholder="Tạm biệt {displayName}, chúc bạn nhiều may mắn!"
+                  value={draft.welcome.leaveMessage ?? ""}
+                  onChange={(e) =>
+                    updateWelcome({ leaveMessage: e.target.value || null })
+                  }
+                />
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {PLACEHOLDER_TAGS.map((t) => (
+                    <Badge
+                      key={t.tag}
+                      variant="secondary"
+                      className="cursor-pointer transition-colors hover:bg-primary/20"
+                      onClick={() => {
+                        const cur = draft.welcome.leaveMessage ?? "";
+                        updateWelcome({
+                          leaveMessage: cur ? `${cur} ${t.tag}` : t.tag,
+                        });
+                      }}
+                    >
+                      {t.tag}{" "}
+                      <span className="ml-1 opacity-60">({t.desc})</span>
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Right: Live Preview */}
+            <DiscordTextPreview
+              label="Xem trước Tin nhắn tạm biệt"
+              subtitle="#kênh-tạm-biệt"
+              content={draft.welcome.leaveMessage}
+              fallback="Tạm biệt {displayName}, chúc bạn nhiều may mắn!"
             />
           </div>
         </CardContent>

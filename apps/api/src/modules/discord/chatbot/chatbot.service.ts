@@ -7,6 +7,7 @@ import {
   AI_OUTPUT_SCHEMA_INSTRUCTION,
   type AiRetrievedMemory,
 } from 'shared/src/types/ai-protocol.types';
+import { DEFAULT_CHATBOT_PERSONA } from 'shared/src/constants/chatbot-default';
 import sharp from 'sharp';
 import {
   isProviderConfigured,
@@ -23,6 +24,7 @@ import {
   dispatchAiResponse,
   parseAiResponsePayload,
 } from './response-dispatcher';
+import { getDebugLogService } from '../../debug/debug-log.service';
 
 const DEFAULT_SYSTEM_PROMPT =
   'Bạn là FoxyBot, trợ lý thân thiện trong server Discord. Trả lời ngắn gọn, ' +
@@ -230,7 +232,11 @@ export class ChatbotService {
       historyLimit,
     );
 
+    const personaPrompt =
+      chatbot.persona?.trim() || DEFAULT_CHATBOT_PERSONA;
+
     const systemWithContext =
+      `## Tính cách, Cách xưng hô & Mô tả Bot tại server này\n${personaPrompt}\n\n` +
       `${this.systemPrompt}` +
       this.buildToolSection(permittedTools) +
       `\n\n${AI_OUTPUT_SCHEMA_INSTRUCTION}`;
@@ -261,6 +267,7 @@ export class ChatbotService {
     let traces: Awaited<
       ReturnType<ToolExecutionEngine['runConversation']>
     >['traces'] = [];
+    const startedAt = Date.now();
 
     try {
       const execResult = await this.toolExecutor.runConversation(
@@ -285,6 +292,20 @@ export class ChatbotService {
       this.logger.error(
         `[${message.guildId}/${message.channelId}] llmChat failed provider=${provider} model=${chatbot.model ?? '(default)'}: ${msg}`,
       );
+      getDebugLogService().capture({
+        guildId: message.guildId,
+        guildName: message.guild.name,
+        category: 'ai',
+        level: 'error',
+        title: `AI Chat Error (${provider}/${chatbot.model ?? 'default'})`,
+        message: msg,
+        data: {
+          sender: requestPayload.sender,
+          userText,
+          provider,
+          model: chatbot.model,
+        },
+      });
       let userMsg: string;
       if (msg.includes('content-blocked')) {
         userMsg =
@@ -306,6 +327,27 @@ export class ChatbotService {
 
     // 5. Parse Structured Output JSON
     const structured = parseAiResponsePayload(finalText, traces);
+
+    // Emit detailed AI debug log (Prompt In, Output, Function Calling, RAG Memories)
+    getDebugLogService().capture({
+      guildId: message.guildId,
+      guildName: message.guild.name,
+      category: 'ai',
+      level: 'info',
+      title: `AI Chat by ${requestPayload.sender.displayName} (${Date.now() - startedAt}ms)`,
+      message: `Prompt: "${userText.slice(0, 140)}" • Tools called: ${traces.length} • RAG memories: ${retrievedMemories.length}`,
+      data: {
+        provider,
+        model: chatbot.model ?? '(default)',
+        latencyMs: Date.now() - startedAt,
+        permittedTools: permittedTools.map((t) => t.name),
+        promptInput: requestPayload,
+        funcalled: traces,
+        rawOutput: finalText,
+        parsedOutput: structured,
+        generatedFiles: trustedCtx.generatedFiles.map((f) => f.filename),
+      },
+    });
 
     // 6. Persist newly extracted RAG memories (if enabled)
     if (

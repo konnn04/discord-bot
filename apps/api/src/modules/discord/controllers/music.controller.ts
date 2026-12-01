@@ -14,6 +14,7 @@ import { getQueueManager } from '../services/music/queue-manager';
 import { getMusicApi } from '../services/music/music-api.client';
 import { DiscordService } from '../discord.service';
 import { MusicGateway } from '../gateways/music.gateway';
+import { GuildSettingsService } from '../../settings/guild-settings.service';
 
 async function sendWebLog(
   discordService: DiscordService,
@@ -49,7 +50,14 @@ export class MusicController {
   constructor(
     private readonly discordService: DiscordService,
     private readonly gateway: MusicGateway,
+    private readonly guildSettings: GuildSettingsService,
   ) {}
+
+  private isMusicEnabled(guildId: string): boolean {
+    const s = this.guildSettings.get(guildId);
+    if (!s) return true;
+    return s.music?.enabled !== false && s.features?.music !== false;
+  }
 
   @Get('guilds/:guildId/voice-status')
   getVoiceStatus(@Param('guildId') guildId: string) {
@@ -80,6 +88,12 @@ export class MusicController {
     @Param('guildId') guildId: string,
     @Body() body: { userId?: string; username?: string },
   ) {
+    if (!this.isMusicEnabled(guildId)) {
+      return {
+        success: false,
+        message: 'Hệ thống nhạc đang bị tắt trên server này.',
+      };
+    }
     const pm = getPlayerManager();
     if (pm.isConnected(guildId)) {
       return {
@@ -232,6 +246,12 @@ export class MusicController {
     @Param('guildId') guildId: string,
     @Body() body: { query: string; userId?: string; username?: string },
   ) {
+    if (!this.isMusicEnabled(guildId)) {
+      return {
+        success: false,
+        message: 'Hệ thống nhạc đang bị tắt trên server này.',
+      };
+    }
     const { query, userId, username } = body;
     if (!query) return { success: false, message: 'Missing query' };
 

@@ -13,6 +13,7 @@ import { PresenceModule } from './modules/presence/presence.module';
 import { MichosgcModule } from './modules/michosgc/michosgc.module';
 import { GiftcodeCrawlerModule } from './modules/giftcode-crawler/giftcode-crawler.module';
 import { MeetingsModule } from './modules/meetings/meetings.module';
+import { DebugModule } from './modules/debug/debug.module';
 import { CustomThrottlerGuard } from './guards/custom-throttler.guard';
 import { HealthController } from './health.controller';
 
@@ -21,6 +22,7 @@ import { ScheduleModule } from '@nestjs/schedule';
 @Module({
   imports: [
     // Core
+    DebugModule,
     ConfigModule.forRoot({
       isGlobal: true,
       // Single source of truth: the monorepo-root .env. Candidates cover both

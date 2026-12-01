@@ -256,34 +256,68 @@ export class GuildMemoryService {
     const topK = options?.topK ?? 8;
     const minScore = options?.minScore ?? 0.2;
 
-    // 1. Load guild memories from DB (or cache fallback)
+    // 1. Load guild memories from DB (strictly isolated by guildId)
+    const strictGuildId = String(guildId).trim();
+    if (!strictGuildId) return [];
+
     let pool: MemoryEntry[] = [];
     if (this.prisma?.isConnected && this.prisma.guildMemory) {
       try {
         const rows = await this.prisma.guildMemory.findMany({
-          where: { guildId },
+          where: { guildId: strictGuildId },
           orderBy: { updatedAt: 'desc' },
           take: 500,
         });
-        pool = rows.map((r) => ({
-          key: r.key,
-          value: r.value,
-          category: r.category,
-          entityId: r.entityId,
-          importance: r.importance,
-          accessCount: r.accessCount,
-          lastAccessedAt: r.lastAccessedAt,
-          embedding: Array.isArray(r.embedding) ? r.embedding : [],
-          metadata: r.metadata,
-          updatedAt: r.updatedAt,
-        }));
+        pool = rows
+          .filter((r) => r.guildId === strictGuildId)
+          .map((r) => ({
+            key: r.key,
+            value: r.value,
+            category: r.category,
+            entityId: r.entityId,
+            importance: r.importance,
+            accessCount: r.accessCount,
+            lastAccessedAt: r.lastAccessedAt,
+            embedding: Array.isArray(r.embedding) ? r.embedding : [],
+            metadata: r.metadata,
+            updatedAt: r.updatedAt,
+          }));
       } catch (err) {
-        this.logger.warn(`[Memory] RAG DB load failed: ${String(err)}`);
+        this.logger.warn(
+          `[Memory] RAG DB load failed (trying legacy columns): ${String(err)}`,
+        );
+        try {
+          const legacyRows = await this.prisma.guildMemory.findMany({
+            where: { guildId: strictGuildId },
+            select: {
+              guildId: true,
+              key: true,
+              value: true,
+              metadata: true,
+              updatedAt: true,
+            },
+            orderBy: { updatedAt: 'desc' },
+            take: 500,
+          });
+          pool = legacyRows
+            .filter((r) => r.guildId === strictGuildId)
+            .map((r) => ({
+              key: r.key,
+              value: r.value,
+              category: 'fact',
+              importance: 3,
+              embedding: [],
+              metadata: r.metadata,
+              updatedAt: r.updatedAt,
+            }));
+        } catch {
+          // fall through to strictly guild-scoped cache
+        }
       }
     }
 
     if (pool.length === 0) {
-      const cached = this.memCache.get(guildId);
+      const cached = this.memCache.get(strictGuildId);
       if (cached) pool = Array.from(cached.values());
     }
     if (pool.length === 0) return [];

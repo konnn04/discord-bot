@@ -36,6 +36,7 @@ export interface ChatbotFormState {
   ragTopK: number;
   ragMinScore: number;
   ragAutoRemember: boolean;
+  persona: string;
 }
 
 export interface TestResult {

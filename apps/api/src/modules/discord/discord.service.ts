@@ -22,6 +22,7 @@ import { LeetcodeSchedulerService } from './services/leetcode-scheduler.service'
 import { AnimeSchedulerService } from './services/anime-scheduler.service';
 import { ReminderSchedulerService } from './services/reminder-scheduler.service';
 import { RedisCacheService } from './services/redis-cache.service';
+import { getDebugLogService } from '../debug/debug-log.service';
 import { MeetingTracker } from './utils/meeting-tracker';
 import {
   setPlayerPrisma,
@@ -77,6 +78,10 @@ export class DiscordService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleInit() {
+    const debugLog = getDebugLogService();
+    debugLog.setClient(this.client);
+    debugLog.setGuildSettings(this.guildSettings);
+
     const deps = {
       commandLoader: this.commandLoader,
       eventLoader: this.eventLoader,

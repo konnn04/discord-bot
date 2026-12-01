@@ -74,6 +74,25 @@ export const API_ROUTES = {
     return `/guilds/${id}/giftcode/logs?${q.toString()}`;
   },
   GUILD_GIFTCODE_CRAWL_NOW: (id: string) => `/guilds/${id}/giftcode/crawl-now`,
+  DEBUG_LOGS: (params?: {
+    guildId?: string;
+    category?: string;
+    level?: string;
+    search?: string;
+    limit?: number;
+  }) => {
+    const q = new URLSearchParams();
+    if (params?.guildId && params.guildId !== "all")
+      q.set("guildId", params.guildId);
+    if (params?.category && params.category !== "all")
+      q.set("category", params.category);
+    if (params?.level && params.level !== "all") q.set("level", params.level);
+    if (params?.search) q.set("search", params.search);
+    if (params?.limit) q.set("limit", String(params.limit));
+    const qs = q.toString();
+    return `/debug/logs${qs ? `?${qs}` : ""}`;
+  },
+  DEBUG_CONFIG: "/debug/config",
 
   MUSIC_STATE: (guildId: string) => `/v1/discord/music/guilds/${guildId}/state`,
   MUSIC_PLAY: (guildId: string) => `/v1/discord/music/guilds/${guildId}/play`,

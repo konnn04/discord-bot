@@ -22,6 +22,8 @@ const MusicSettings = lazy(() => import("@/pages/admin/settings/music").then(m =
 const CodingSettings = lazy(() => import("@/pages/admin/settings/coding").then(m => ({ default: m.CodingSettings })));
 const GameSettings = lazy(() => import("@/pages/admin/settings/game").then(m => ({ default: m.GameSettings })));
 const ChatbotSettings = lazy(() => import("@/pages/admin/settings/chatbot").then(m => ({ default: m.ChatbotSettings })));
+const DebugSettings = lazy(() => import("@/pages/admin/settings/debug").then(m => ({ default: m.DebugSettings })));
+const GlobalDebugPage = lazy(() => import("@/pages/admin/debug").then(m => ({ default: m.GlobalDebugPage })));
 const MusicLayout = lazy(() => import("@/components/layout/music-layout").then(m => ({ default: m.MusicLayout })));
 const MusicSelectPage = lazy(() => import("@/pages/music-select").then(m => ({ default: m.MusicSelectPage })));
 const MusicPage = lazy(() => import("@/pages/music").then(m => ({ default: m.MusicPage })));
@@ -66,6 +68,10 @@ export const router = createBrowserRouter([
         element: <Lazy><UserSettingsPage /></Lazy>,
       },
       {
+        path: "debug",
+        element: <Lazy><GlobalDebugPage /></Lazy>,
+      },
+      {
         path: ":guildId/dashboard",
         element: <Lazy><DashboardPage /></Lazy>,
       },
@@ -85,6 +91,7 @@ export const router = createBrowserRouter([
           { path: "coding", element: <Lazy><CodingSettings /></Lazy> },
           { path: "game", element: <Lazy><GameSettings /></Lazy> },
           { path: "ai", element: <Lazy><ChatbotSettings /></Lazy> },
+          { path: "debug", element: <Lazy><DebugSettings /></Lazy> },
           // Backward-compatible redirects for legacy settings URLs
           { path: "notifications", element: <Navigate to="../coding" replace /> },
           { path: "rolerank", element: <Navigate to="../xp" replace /> },

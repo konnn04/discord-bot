@@ -10,6 +10,8 @@ import {
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
@@ -21,7 +23,8 @@ import {
   type ChatbotToolPermission,
   type GuildSettings,
 } from "shared/src/types/settings.types";
-import { Bot, Brain, Loader2, Sliders } from "lucide-react";
+import { DEFAULT_CHATBOT_PERSONA } from "shared/src/constants/chatbot-default";
+import { Bot, Brain, Loader2, RotateCcw, Sliders, Sparkles } from "lucide-react";
 
 import type {
   ChatbotConfigData,
@@ -82,6 +85,7 @@ export function ChatbotSettings() {
       ragTopK: savedChatbot?.rag?.topK ?? 8,
       ragMinScore: savedChatbot?.rag?.minScore ?? 0.35,
       ragAutoRemember: savedChatbot?.rag?.autoRemember ?? true,
+      persona: savedChatbot?.persona ?? "",
     }),
     [savedChatbot],
   );
@@ -268,6 +272,7 @@ export function ChatbotSettings() {
           minScore: Math.min(0.95, Math.max(0.05, formState.ragMinScore)),
           autoRemember: formState.ragAutoRemember,
         },
+        persona: formState.persona.trim() || undefined,
       };
 
       await api.put(API_ROUTES.GUILD_SETTINGS(guildId), { chatbot: payload });
@@ -418,6 +423,49 @@ export function ChatbotSettings() {
                       setFormState((prev) => ({ ...prev, compressImages }))
                     }
                   />
+
+                  {/* Mô tả Chatbot (Persona theo guild) */}
+                  <div className="space-y-3 rounded-xl border p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <Label className="text-sm font-semibold flex items-center gap-2">
+                        <Sparkles className="h-4 w-4 text-primary" />
+                        Mô tả Chatbot (Tính cách, cách xưng hô, thông tin riêng)
+                      </Label>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 gap-1 text-xs"
+                        onClick={() =>
+                          setFormState((prev) => ({
+                            ...prev,
+                            persona: DEFAULT_CHATBOT_PERSONA,
+                          }))
+                        }
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        Điền mẫu mặc định
+                      </Button>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Lưu riêng theo từng server. Để trống nếu muốn dùng mô tả mặc định của hệ thống.
+                    </p>
+                    <Textarea
+                      rows={5}
+                      maxLength={2000}
+                      placeholder={DEFAULT_CHATBOT_PERSONA}
+                      value={formState.persona}
+                      onChange={(e) =>
+                        setFormState((prev) => ({
+                          ...prev,
+                          persona: e.target.value,
+                        }))
+                      }
+                    />
+                    <div className="flex justify-end text-[11px] text-muted-foreground">
+                      {formState.persona.length}/2000 ký tự
+                    </div>
+                  </div>
 
                   {/* Tham số AI & RAG */}
                   <div className="space-y-4 rounded-xl border p-4">

@@ -26,6 +26,10 @@ export interface GlobalSettings {
   music: {
     maxQueueSize: number;
   };
+  debug?: {
+    enabled: boolean;
+    maxLogs: number;
+  };
 }
 
 export type ChatbotToolPermissionMode = 'off' | 'everyone' | 'admin' | 'role';
@@ -175,6 +179,19 @@ export interface GuildSettings {
       minScore: number;
       autoRemember: boolean;
     };
+    /** Mô tả tính cách, cách xưng hô & thông tin riêng của bot theo từng guild */
+    persona?: string;
+  };
+
+  // Debug & Diagnostics (in-memory ring buffer per guild + optional Discord error channel)
+  debug?: {
+    enabled: boolean;
+    logMusic: boolean;
+    logAi: boolean;
+    logErrors: boolean;
+    logSystem: boolean;
+    sendErrorsToChannel: boolean;
+    errorChannelId: string | null;
   };
 }
 
@@ -374,6 +391,13 @@ export const CHATBOT_TOOLS: ChatbotToolMeta[] = [
     id: 'get_leaderboard',
     label: 'Xem bảng xếp hạng XP',
     description: 'Lấy top thành viên có điểm kinh nghiệm cao nhất trong server.',
+    risky: false,
+  },
+  {
+    id: 'get_bot_help',
+    label: 'Trợ giúp & Khả năng của Bot',
+    description:
+      'Liệt kê các tính năng, lệnh chính và công cụ AI mà người dùng hiện tại có thể nhờ bot làm.',
     risky: false,
   },
 ];
@@ -608,8 +632,15 @@ export function createDefaultGuildSettings(guildId: string): GuildSettings {
       baseUrl: defaultBaseUrl,
       apiKey: '',
       // Safe, read-only + music tools enabled by default; risky ones opt-in.
-      allowedTools: ['get_giftcode', 'guild_info', 'play_music', 'create_file'],
+      allowedTools: [
+        'get_bot_help',
+        'get_giftcode',
+        'guild_info',
+        'play_music',
+        'create_file',
+      ],
       toolPermissions: {
+        get_bot_help: { mode: 'everyone', roleId: null },
         get_giftcode: { mode: 'everyone', roleId: null },
         guild_info: { mode: 'everyone', roleId: null },
         play_music: { mode: 'everyone', roleId: null },
@@ -627,6 +658,16 @@ export function createDefaultGuildSettings(guildId: string): GuildSettings {
         minScore: 0.35,
         autoRemember: true,
       },
+      persona: '',
+    },
+    debug: {
+      enabled: false,
+      logMusic: true,
+      logAi: true,
+      logErrors: true,
+      logSystem: false,
+      sendErrorsToChannel: false,
+      errorChannelId: null,
     },
   };
 }

@@ -52,6 +52,7 @@ import {
 import type { LlmTool } from '../llm/llm.types';
 import { BaseAiTool, type TrustedToolContext } from './base-ai-tool';
 import { CreateFileTool } from './create-file.tool';
+import { BotHelpTool } from './help.tool';
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
@@ -175,6 +176,7 @@ export function getAiToolRegistry(): AiToolRegistry {
   if (_registry) return _registry;
 
   _registry = new AiToolRegistry([
+    new BotHelpTool(),
     new CreateFileTool(),
     new PlainActionAiTool(giftcodeToolSchema, getGiftcodeAction, (a) => ({
       game: str(a.game),

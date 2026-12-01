@@ -11,6 +11,7 @@ import { getQueueManager } from '../../services/music/queue-manager';
 import { getPlayerManager } from '../../services/music/player-manager';
 import { getSpeakManager } from '../../services/speak/speak-manager';
 import { isUrl } from '../../services/music/utils';
+import { getDebugLogService } from '../../../debug/debug-log.service';
 
 export const playMusicToolSchema: ToolSchema = {
   name: 'play_music',
@@ -71,26 +72,28 @@ async function resolveKeyword(
   query: string,
   requestedBy: string,
   requestedById: string,
+  preferredApi: 'youtube' | 'spotify' = 'youtube',
 ): Promise<QueueTrack | null> {
-  try {
-    const spotifyResults = await api.search(query, 'spotify', 1);
-    const track = spotifyResults[0];
-    if (track) {
-      const item: QueueTrack = {
-        track,
-        youtubeId: undefined,
-        requestedBy,
-        requestedById,
-      };
-      // Resolve a playable YouTube id in the background, same as the URL/playlist path.
-      api
-        .resolve(track.sourceId)
-        .then((r) => (item.youtubeId = r.youtube.sourceId))
-        .catch(() => {});
-      return item;
+  if (preferredApi === 'spotify') {
+    try {
+      const spotifyResults = await api.search(query, 'spotify', 1);
+      const track = spotifyResults[0];
+      if (track) {
+        const item: QueueTrack = {
+          track,
+          youtubeId: undefined,
+          requestedBy,
+          requestedById,
+        };
+        api
+          .resolve(track.sourceId)
+          .then((r) => (item.youtubeId = r.youtube.sourceId))
+          .catch(() => {});
+        return item;
+      }
+    } catch {
+      // fall through to generic search below
     }
-  } catch {
-    // fall through to generic search below
   }
 
   try {
@@ -102,6 +105,28 @@ async function resolveKeyword(
       requestedById,
     };
   } catch {
+    // If YouTube failed, try Spotify fallback
+    if (preferredApi !== 'spotify') {
+      try {
+        const spotifyResults = await api.search(query, 'spotify', 1);
+        const track = spotifyResults[0];
+        if (track) {
+          const item: QueueTrack = {
+            track,
+            youtubeId: undefined,
+            requestedBy,
+            requestedById,
+          };
+          api
+            .resolve(track.sourceId)
+            .then((r) => (item.youtubeId = r.youtube.sourceId))
+            .catch(() => {});
+          return item;
+        }
+      } catch {
+        // ignore
+      }
+    }
     return null;
   }
 }
@@ -115,6 +140,15 @@ export async function playMusicAction(
   ctx: ActionContext,
   args: { query: string },
 ): Promise<ActionResult<PlayMusicData>> {
+  const guildSettings = ctx.deps?.guildSettings?.get(ctx.guild.id);
+  if (
+    guildSettings &&
+    (guildSettings.music?.enabled === false ||
+      guildSettings.features?.music === false)
+  ) {
+    return fail('Hệ thống nhạc đang bị tắt trên server này.');
+  }
+
   const query = String(args.query || '').trim();
   if (!query) return fail('Vui lòng nhập link hoặc từ khóa tìm kiếm.');
 
@@ -189,10 +223,13 @@ export async function playMusicAction(
         }
       }
     } else {
-      // Keyword search — may contain multiple songs separated by commas/newlines.
+      // Keyword search — may contain multiple songs separated by semicolons/newlines.
+      const preferredApi = guildSettings?.music?.preferredApi ?? 'youtube';
       const keywords = splitQueries(query);
       const resolved = await Promise.all(
-        keywords.map((k) => resolveKeyword(api, k, requestedBy, requestedById)),
+        keywords.map((k) =>
+          resolveKeyword(api, k, requestedBy, requestedById, preferredApi),
+        ),
       );
       for (const item of resolved) {
         if (item) tracksToAdd.push(item);
@@ -243,9 +280,27 @@ export async function playMusicAction(
       q.current = q.tracks.length - uniqueTracks.length;
       pm.join(voiceChannel);
       // Fire-and-forget: the player auto-skips failed tracks and logs errors.
-      pm.playWithAutoSkip(guildId, ctx.client).catch((err) =>
-        console.error('[play-music.action] playback error:', err),
-      );
+      pm.playWithAutoSkip(guildId, ctx.client).catch((err) => {
+        console.error('[play-music.action] playback error:', err);
+        getDebugLogService().capture({
+          guildId,
+          guildName: ctx.guild.name,
+          category: 'music',
+          level: 'error',
+          title: 'Music Playback Error',
+          message: String(err),
+          data: { query, track: uniqueTracks[0]?.track?.title },
+        });
+      });
+      getDebugLogService().capture({
+        guildId,
+        guildName: ctx.guild.name,
+        category: 'music',
+        level: 'info',
+        title: `Play Music (${totalAdded} track${totalAdded > 1 ? 's' : ''})`,
+        message: `${requestedBy} phát: ${uniqueTracks[0].track.title}${dupSuffix}`,
+        data: { query, requestedBy, tracks: uniqueTracks.map((t) => t.track.title) },
+      });
       const message =
         totalAdded === 1
           ? `Đã thêm và phát: ${uniqueTracks[0].track.title}${dupSuffix}`

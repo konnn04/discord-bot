@@ -7,6 +7,7 @@ import {
   Code2,
   Gamepad2,
   Bot,
+  Bug,
 } from "lucide-react";
 
 export type SettingsSection = {
@@ -58,5 +59,11 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     label: "Chat với AI",
     icon: Bot,
     description: "Cấu hình AI, tham số, phân quyền công cụ & Ký ức RAG",
+  },
+  {
+    id: "debug",
+    label: "Debug",
+    icon: Bug,
+    description: "Xem log AI, âm nhạc, lỗi trong bộ nhớ & gửi log lỗi qua kênh",
   },
 ];
