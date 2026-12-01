@@ -68,6 +68,8 @@ export const API_ROUTES = {
   GUILD_MEMORY_TEST: (id: string) => `/guilds/${id}/memories/test-lookup`,
   GUILD_MEMORY_FROM_PROMPT: (id: string) =>
     `/guilds/${id}/memories/from-prompt`,
+  GUILD_MEMORY_BACKFILL: (id: string) =>
+    `/guilds/${id}/memories/backfill-embeddings`,
   GUILD_GIFTCODE_LOGS: (id: string, gameId?: string, limit = 50) => {
     const q = new URLSearchParams({ limit: String(limit) });
     if (gameId && gameId !== "all") q.set("gameId", gameId);

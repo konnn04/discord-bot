@@ -16,6 +16,10 @@ import type {
   AiReplyEmbedBlock,
   AiToolCallTrace,
 } from 'shared/src/types/ai-protocol.types';
+import {
+  ALLOWED_BUTTON_TOOLS,
+  registerAiToolButton,
+} from './ai-button.registry';
 
 /**
  * Parses LLM raw output into the canonical `AiChatResponsePayload`.
@@ -160,14 +164,18 @@ function isValidRef(r: any): boolean {
 }
 
 function isValidAction(a: any): boolean {
-  return (
-    a &&
-    typeof a === 'object' &&
-    a.type === 'link_button' &&
-    typeof a.label === 'string' &&
-    typeof a.url === 'string' &&
-    /^https?:\/\//i.test(a.url)
-  );
+  if (!a || typeof a !== 'object' || typeof a.label !== 'string' || !a.label.trim()) {
+    return false;
+  }
+  if (a.type === 'link_button') {
+    return typeof a.url === 'string' && /^https?:\/\//i.test(a.url);
+  }
+  if (a.type === 'tool_button') {
+    return (
+      typeof a.tool === 'string' && ALLOWED_BUTTON_TOOLS.has(a.tool as any)
+    );
+  }
+  return false;
 }
 
 function isValidFile(f: any): boolean {
@@ -272,7 +280,7 @@ export async function dispatchAiResponse(
       }
     }
 
-    // Build optional link buttons ActionRow from actions[]
+    // Build interactive buttons ActionRow from actions[] (link_button & tool_button)
     const components: ActionRowBuilder<ButtonBuilder>[] = [];
     if (payload.actions && payload.actions.length > 0) {
       const row = new ActionRowBuilder<ButtonBuilder>();
@@ -282,6 +290,24 @@ export async function dispatchAiResponse(
             .setStyle(ButtonStyle.Link)
             .setLabel(act.label.slice(0, 80))
             .setURL(act.url);
+          if (act.emoji) btn.setEmoji(act.emoji);
+          row.addComponents(btn);
+        } else if (act.type === 'tool_button' && message.guildId) {
+          const customId = registerAiToolButton(
+            message.guildId,
+            act.tool,
+            act.args ?? {},
+          );
+          const style =
+            act.style === 'success'
+              ? ButtonStyle.Success
+              : act.style === 'secondary'
+                ? ButtonStyle.Secondary
+                : ButtonStyle.Primary;
+          const btn = new ButtonBuilder()
+            .setCustomId(customId)
+            .setStyle(style)
+            .setLabel(act.label.slice(0, 80));
           if (act.emoji) btn.setEmoji(act.emoji);
           row.addComponents(btn);
         }

@@ -111,6 +111,7 @@ export function MemorySettings() {
   const [simQuery, setSimQuery] = useState("");
   const [simResults, setSimResults] = useState<MemoryEntry[] | null>(null);
   const [simulating, setSimulating] = useState(false);
+  const [backfilling, setBackfilling] = useState(false);
 
   // AI prompt-to-memory chat state
   const [showPromptPanel, setShowPromptPanel] = useState(false);
@@ -170,6 +171,27 @@ export function MemorySettings() {
     setRefreshing(true);
     fetchMemories();
     fetchStats();
+  };
+
+  const handleBackfillEmbeddings = async () => {
+    if (!guildId || backfilling) return;
+    setBackfilling(true);
+    try {
+      const res = await api.post<{
+        updated: number;
+        skipped: number;
+        failed: number;
+      }>(API_ROUTES.GUILD_MEMORY_BACKFILL(guildId), { force: false });
+      toast.success(
+        `Đã đồng bộ RAG Vector: +${res?.updated ?? 0} mới, ${res?.skipped ?? 0} đã có sẵn${res?.failed ? `, ${res.failed} lỗi` : ""}.`,
+      );
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Đồng bộ RAG Vector thất bại",
+      );
+    } finally {
+      setBackfilling(false);
+    }
   };
 
   // Open Create Dialog
@@ -345,6 +367,21 @@ export function MemorySettings() {
           >
             <Sparkles className="h-4 w-4 text-amber-400" />
             {showSimulator ? "Đóng Test" : "Thử Tra cứu"}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void handleBackfillEmbeddings()}
+            disabled={backfilling}
+            className="gap-1.5"
+            title="Tạo vector embedding cho các ký ức cũ chưa có RAG vector"
+          >
+            {backfilling ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Cpu className="h-3.5 w-3.5 text-emerald-400" />
+            )}
+            Đồng bộ RAG
           </Button>
           <Button
             variant="outline"

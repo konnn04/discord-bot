@@ -3,13 +3,22 @@ import { Interaction, MessageFlags } from 'discord.js';
 import { ContextAdapter } from '../contexts/context-adapter';
 import { getPlayerManager } from '../services/music/player-manager';
 import { getMusicApi } from '../services/music/music-api.client';
+import {
+  AI_BUTTON_PREFIX,
+  handleAiActionButton,
+} from '../chatbot/ai-button.registry';
 
 const interactionCreateEvent: EventHandler = {
   name: 'interactionCreate',
 
   async execute(interaction: Interaction, deps: any) {
-    // ====== Music Button Interactions ======
+    // ====== Button Interactions (AI Action Buttons & Music Controls) ======
     if (interaction.isButton()) {
+      if (interaction.customId.startsWith(AI_BUTTON_PREFIX)) {
+        await handleAiActionButton(interaction, deps);
+        return;
+      }
+
       const musicButtons = [
         'music_prev',
         'music_pause',

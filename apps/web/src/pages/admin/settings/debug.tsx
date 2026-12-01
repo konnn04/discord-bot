@@ -1,13 +1,14 @@
+import { useState } from "react";
 import { useOutletContext } from "react-router-dom";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Badge } from "@/components/ui/badge";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import { GuildChannelSelect } from "@/components/shared/guild-selects";
 import { DebugLogViewer } from "@/components/shared/debug-log-viewer";
 import { FloatingSaveBar } from "@/components/shared/floating-save-bar";
@@ -18,7 +19,7 @@ import { API_ROUTES } from "@/lib/routes";
 import { useSettingsDraft } from "@/hooks/use-settings-draft";
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
 import type { GuildSettings } from "shared/src/types/settings.types";
-import { Bug } from "lucide-react";
+import { Bug, ChevronDown, ChevronRight, Sliders } from "lucide-react";
 
 type Ctx = {
   data: GuildSettings;
@@ -40,6 +41,7 @@ const DEFAULT_DEBUG: DebugConfig = {
 
 export function DebugSettings() {
   const { data, setData, guildId } = useOutletContext<Ctx>();
+  const [openConfig, setOpenConfig] = useState(false);
 
   const { draft, setDraft, isDirty, isSaving, save, discard } =
     useSettingsDraft<DebugConfig>({
@@ -67,129 +69,161 @@ export function DebugSettings() {
   };
   const blocker = useUnsavedChangesGuard(isDirty);
 
+  const activeTags = [
+    draft.logAi && "AI",
+    draft.logMusic && "Nhạc",
+    draft.logErrors && "Lỗi",
+    draft.logSystem && "Hệ thống",
+  ].filter(Boolean) as string[];
+
   return (
-    <div className="space-y-6 pb-32">
+    <div className="space-y-4 pb-32">
+      {/* Compact Debug Header + Collapsible Options */}
       <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Bug className="h-4 w-4 text-primary" />
-            Cấu hình Debug cho Server
-          </CardTitle>
-          <CardDescription>
-            Bật/tắt thu thập log vào bộ nhớ RAM để kiểm tra lỗi, luồng âm nhạc và
-            chi tiết Prompt In/Out + Function Calling của Chat AI. Tắt khi không
-            cần để tối ưu hiệu năng.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-5">
-          <div className="flex items-center justify-between rounded-xl border bg-muted/20 p-4">
-            <div className="space-y-0.5">
-              <Label htmlFor="dbg-enabled" className="text-base font-semibold">
-                Bật chế độ Debug
+        <CardContent className="p-4 space-y-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                <Bug className="h-5 w-5" />
+              </div>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold">Chế độ Debug Server</span>
+                  <Badge
+                    variant={draft.enabled ? "default" : "secondary"}
+                    className="text-[11px]"
+                  >
+                    {draft.enabled ? "Đang bật" : "Đang tắt"}
+                  </Badge>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                  {activeTags.map((tag) => (
+                    <Badge key={tag} variant="outline" className="text-[10px]">
+                      {tag}
+                    </Badge>
+                  ))}
+                  {draft.sendErrorsToChannel && (
+                    <Badge
+                      variant="outline"
+                      className="border-destructive/40 text-[10px] text-destructive"
+                    >
+                      Đẩy lỗi qua kênh Discord
+                    </Badge>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <Label htmlFor="dbg-enabled" className="text-xs text-muted-foreground">
+                Thu thập log
               </Label>
-              <p className="text-xs text-muted-foreground">
-                Ghi nhận nhật ký hoạt động trong bộ nhớ riêng cho server này.
-              </p>
-            </div>
-            <Switch
-              id="dbg-enabled"
-              checked={draft.enabled}
-              onCheckedChange={(enabled) => update({ enabled })}
-            />
-          </div>
-
-          {draft.enabled && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="flex items-center justify-between rounded-lg border p-3">
-                <div className="space-y-0.5">
-                  <Label htmlFor="dbg-ai">Log Chat AI</Label>
-                  <p className="text-xs text-muted-foreground">
-                    Prompt đầu vào, đầu ra, RAG memory & function calling
-                  </p>
-                </div>
-                <Switch
-                  id="dbg-ai"
-                  checked={draft.logAi}
-                  onCheckedChange={(logAi) => update({ logAi })}
-                />
-              </div>
-
-              <div className="flex items-center justify-between rounded-lg border p-3">
-                <div className="space-y-0.5">
-                  <Label htmlFor="dbg-music">Log Âm nhạc</Label>
-                  <p className="text-xs text-muted-foreground">
-                    Yêu cầu phát nhạc, hàng chờ và lỗi stream
-                  </p>
-                </div>
-                <Switch
-                  id="dbg-music"
-                  checked={draft.logMusic}
-                  onCheckedChange={(logMusic) => update({ logMusic })}
-                />
-              </div>
-
-              <div className="flex items-center justify-between rounded-lg border p-3">
-                <div className="space-y-0.5">
-                  <Label htmlFor="dbg-errors">Log Lỗi & Ngoại lệ</Label>
-                  <p className="text-xs text-muted-foreground">
-                    Ghi nhận exception và lỗi xử lý trong server
-                  </p>
-                </div>
-                <Switch
-                  id="dbg-errors"
-                  checked={draft.logErrors}
-                  onCheckedChange={(logErrors) => update({ logErrors })}
-                />
-              </div>
-
-              <div className="flex items-center justify-between rounded-lg border p-3">
-                <div className="space-y-0.5">
-                  <Label htmlFor="dbg-sys">Log Hệ thống</Label>
-                  <p className="text-xs text-muted-foreground">
-                    Các sự kiện nền và chẩn đoán khác
-                  </p>
-                </div>
-                <Switch
-                  id="dbg-sys"
-                  checked={draft.logSystem}
-                  onCheckedChange={(logSystem) => update({ logSystem })}
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Forward error logs to a Discord channel */}
-          <div className="space-y-3 rounded-xl border p-4">
-            <div className="flex items-center justify-between">
-              <div className="space-y-0.5">
-                <Label htmlFor="dbg-send-ch">Gửi Log lỗi qua kênh Discord</Label>
-                <p className="text-xs text-muted-foreground">
-                  Tự động đẩy Embed cảnh báo vào kênh đã chọn mỗi khi có lỗi (giới hạn tối đa 1 tin / 5 giây).
-                </p>
-              </div>
               <Switch
-                id="dbg-send-ch"
-                checked={draft.sendErrorsToChannel}
-                onCheckedChange={(sendErrorsToChannel) =>
-                  update({ sendErrorsToChannel })
-                }
+                id="dbg-enabled"
+                checked={draft.enabled}
+                onCheckedChange={(enabled) => update({ enabled })}
               />
             </div>
-
-            {draft.sendErrorsToChannel && (
-              <div className="space-y-2">
-                <Label>Kênh nhận Log lỗi</Label>
-                <GuildChannelSelect
-                  guildId={guildId}
-                  value={draft.errorChannelId}
-                  onChange={(errorChannelId) => update({ errorChannelId })}
-                />
-              </div>
-            )}
           </div>
+
+          <Collapsible
+            open={openConfig}
+            onOpenChange={setOpenConfig}
+            className="rounded-xl border bg-muted/15"
+          >
+            <CollapsibleTrigger className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs font-medium transition-colors hover:bg-muted/40">
+              <span className="flex items-center gap-2">
+                {openConfig ? (
+                  <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
+                )}
+                <Sliders className="h-3.5 w-3.5 text-primary" />
+                Tùy chọn nguồn log & Kênh nhận log lỗi
+              </span>
+              <span className="text-[11px] text-muted-foreground">
+                {openConfig ? "Thu gọn" : "Mở rộng"}
+              </span>
+            </CollapsibleTrigger>
+
+            <CollapsibleContent className="border-t p-3.5 space-y-4">
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="flex items-center justify-between rounded-lg border bg-card/50 px-3 py-2">
+                  <Label htmlFor="dbg-ai" className="text-xs">
+                    Chat AI (In/Out)
+                  </Label>
+                  <Switch
+                    id="dbg-ai"
+                    checked={draft.logAi}
+                    onCheckedChange={(logAi) => update({ logAi })}
+                  />
+                </div>
+                <div className="flex items-center justify-between rounded-lg border bg-card/50 px-3 py-2">
+                  <Label htmlFor="dbg-music" className="text-xs">
+                    Âm nhạc
+                  </Label>
+                  <Switch
+                    id="dbg-music"
+                    checked={draft.logMusic}
+                    onCheckedChange={(logMusic) => update({ logMusic })}
+                  />
+                </div>
+                <div className="flex items-center justify-between rounded-lg border bg-card/50 px-3 py-2">
+                  <Label htmlFor="dbg-errors" className="text-xs">
+                    Lỗi & Ngoại lệ
+                  </Label>
+                  <Switch
+                    id="dbg-errors"
+                    checked={draft.logErrors}
+                    onCheckedChange={(logErrors) => update({ logErrors })}
+                  />
+                </div>
+                <div className="flex items-center justify-between rounded-lg border bg-card/50 px-3 py-2">
+                  <Label htmlFor="dbg-sys" className="text-xs">
+                    Hệ thống
+                  </Label>
+                  <Switch
+                    id="dbg-sys"
+                    checked={draft.logSystem}
+                    onCheckedChange={(logSystem) => update({ logSystem })}
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-3 rounded-lg border bg-card/50 p-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-3">
+                  <Switch
+                    id="dbg-send-ch"
+                    checked={draft.sendErrorsToChannel}
+                    onCheckedChange={(sendErrorsToChannel) =>
+                      update({ sendErrorsToChannel })
+                    }
+                  />
+                  <div className="space-y-0.5">
+                    <Label htmlFor="dbg-send-ch" className="text-xs font-medium">
+                      Gửi Log lỗi qua kênh Discord
+                    </Label>
+                    <p className="text-[11px] text-muted-foreground">
+                      Tự đẩy Embed cảnh báo khi có lỗi (tối đa 1 tin / 5s).
+                    </p>
+                  </div>
+                </div>
+                {draft.sendErrorsToChannel && (
+                  <div className="w-full sm:w-60">
+                    <GuildChannelSelect
+                      guildId={guildId}
+                      value={draft.errorChannelId}
+                      onChange={(errorChannelId) => update({ errorChannelId })}
+                    />
+                  </div>
+                )}
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
         </CardContent>
       </Card>
 
+      {/* Main Log Viewer (Cards + Raw Log) */}
       <DebugLogViewer guildId={guildId} />
 
       <FloatingSaveBar

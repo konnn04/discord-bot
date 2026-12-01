@@ -14,6 +14,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { API_ROUTES } from "@/lib/routes";
@@ -24,7 +29,19 @@ import {
   type GuildSettings,
 } from "shared/src/types/settings.types";
 import { DEFAULT_CHATBOT_PERSONA } from "shared/src/constants/chatbot-default";
-import { Bot, Brain, Loader2, RotateCcw, Sliders, Sparkles } from "lucide-react";
+import {
+  Bot,
+  Brain,
+  ChevronDown,
+  ChevronRight,
+  Eye,
+  KeyRound,
+  Loader2,
+  RotateCcw,
+  Sliders,
+  Sparkles,
+  Wrench,
+} from "lucide-react";
 
 import type {
   ChatbotConfigData,
@@ -48,6 +65,8 @@ type Ctx = {
   guildId: string;
 };
 
+type SubTabId = "connection" | "persona" | "tools" | "memory";
+
 function buildInitialToolPermissions(
   chatbot: GuildSettings["chatbot"] | undefined,
 ): Record<string, ChatbotToolPermission> {
@@ -61,7 +80,12 @@ function buildInitialToolPermissions(
 export function ChatbotSettings() {
   const { data, setData, guildId } = useOutletContext<Ctx>();
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeSubTab = searchParams.get("tab") === "memory" ? "memory" : "config";
+
+  const rawTab = searchParams.get("tab");
+  const activeSubTab: SubTabId =
+    rawTab === "persona" || rawTab === "tools" || rawTab === "memory"
+      ? rawTab
+      : "connection";
 
   const savedChatbot = data.chatbot;
   const initialFormState: ChatbotFormState = useMemo(
@@ -97,6 +121,11 @@ export function ChatbotSettings() {
   const [fetchedModelsMap, setFetchedModelsMap] = useState<
     Record<string, string[]>
   >({});
+
+  // Progressive disclosure toggles (collapsed by default to keep UI clean)
+  const [openCredentials, setOpenCredentials] = useState(false);
+  const [openVision, setOpenVision] = useState(false);
+  const [openAdvancedParams, setOpenAdvancedParams] = useState(false);
 
   const [isSaving, setIsSaving] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
@@ -143,9 +172,17 @@ export function ChatbotSettings() {
     return Array.from(new Set(list.filter(Boolean)));
   }, [formState.provider, fetchedModelsMap, currentProviderInfo]);
 
-  const isDirty = useMemo(() => {
-    return JSON.stringify(formState) !== JSON.stringify(initialFormState);
-  }, [formState, initialFormState]);
+  const enabledToolsCount = useMemo(
+    () =>
+      Object.values(formState.toolPermissions).filter((p) => p.mode !== "off")
+        .length,
+    [formState.toolPermissions],
+  );
+
+  const isDirty = useMemo(
+    () => JSON.stringify(formState) !== JSON.stringify(initialFormState),
+    [formState, initialFormState],
+  );
 
   const handleProviderSelect = (
     provider: "agentrouter" | "gemini" | "deepseek",
@@ -244,7 +281,6 @@ export function ChatbotSettings() {
   const handleSave = async () => {
     setIsSaving(true);
     try {
-      // Keep legacy allowedTools synced with any tool whose mode !== 'off'
       const derivedAllowedTools = Object.entries(formState.toolPermissions)
         .filter(([, perm]) => perm.mode !== "off")
         .map(([id]) => id);
@@ -308,336 +344,451 @@ export function ChatbotSettings() {
   const blocker = useUnsavedChangesGuard(isDirty);
 
   return (
-    <div className="space-y-6 pb-32">
+    <div className="space-y-5 pb-32">
+      {/* Compact Master Status Header */}
+      <Card>
+        <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              <Bot className="h-5 w-5" />
+            </div>
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold">Chat với AI</span>
+                <Badge
+                  variant={formState.enabled ? "default" : "secondary"}
+                  className="text-[11px]"
+                >
+                  {formState.enabled ? "Đang bật" : "Đang tắt"}
+                </Badge>
+                {loadingConfig && (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                <Badge variant="outline" className="font-mono text-[10px]">
+                  {formState.provider} • {formState.model || "mặc định"}
+                </Badge>
+                <Badge variant="outline" className="text-[10px]">
+                  {enabledToolsCount}/{CHATBOT_TOOLS.length} công cụ
+                </Badge>
+                <Badge variant="outline" className="text-[10px]">
+                  RAG: {formState.ragEnabled ? "Bật" : "Tắt"}
+                </Badge>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <Label htmlFor="ai-master-switch" className="text-xs text-muted-foreground">
+              Trạng thái
+            </Label>
+            <Switch
+              id="ai-master-switch"
+              checked={formState.enabled}
+              onCheckedChange={(enabled) =>
+                setFormState((prev) => ({ ...prev, enabled }))
+              }
+            />
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Organized 4-Tab Workspace */}
       <Tabs
         value={activeSubTab}
-        onValueChange={(v) => setSearchParams(v === "memory" ? { tab: "memory" } : {})}
+        onValueChange={(v) =>
+          setSearchParams(v === "connection" ? {} : { tab: v })
+        }
       >
-        <TabsList className="grid w-full max-w-md grid-cols-2">
-          <TabsTrigger value="config" className="gap-1.5">
-            <Bot className="h-4 w-4" />
-            Cấu hình & Công cụ AI
+        <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4">
+          <TabsTrigger value="connection" className="gap-1.5 text-xs sm:text-sm">
+            <Bot className="h-3.5 w-3.5" />
+            Kết nối & Model
           </TabsTrigger>
-          <TabsTrigger value="memory" className="gap-1.5">
-            <Brain className="h-4 w-4" />
-            Ký ức AI (RAG Memory)
+          <TabsTrigger value="persona" className="gap-1.5 text-xs sm:text-sm">
+            <Sparkles className="h-3.5 w-3.5" />
+            Tính cách & Tham số
+          </TabsTrigger>
+          <TabsTrigger value="tools" className="gap-1.5 text-xs sm:text-sm">
+            <Wrench className="h-3.5 w-3.5" />
+            Công cụ ({enabledToolsCount})
+          </TabsTrigger>
+          <TabsTrigger value="memory" className="gap-1.5 text-xs sm:text-sm">
+            <Brain className="h-3.5 w-3.5" />
+            Ký ức RAG
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="config" className="mt-6 space-y-6">
-          <Card>
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <CardTitle className="flex items-center gap-2">
-                  <Bot className="h-5 w-5 text-primary" />
-                  Cấu hình Chat với AI
-                </CardTitle>
-                {loadingConfig && (
-                  <span className="text-xs text-muted-foreground flex items-center gap-1.5">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-                    Đang nạp cấu hình...
-                  </span>
-                )}
-              </div>
-              <CardDescription>
-                Tự động trả lời khi được @tag trong Discord. Hỗ trợ Structured
-                JSON I/O, RAG Memory trên PostgreSQL, gọi nhiều công cụ tuần tự
-                và phân quyền chi tiết từng công cụ.
-              </CardDescription>
-            </CardHeader>
+        {/* TAB 1: Connection & Model */}
+        <TabsContent value="connection" className="mt-4 space-y-4">
+          {!formState.enabled ? (
+            <Card className="border-dashed p-8 text-center text-sm text-muted-foreground">
+              Bật công tắc <strong>Chat với AI</strong> ở trên để cấu hình nguồn AI và mô hình.
+            </Card>
+          ) : (
+            <Card>
+              <CardHeader className="pb-4">
+                <CardTitle className="text-base">Nguồn AI & Mô hình</CardTitle>
+                <CardDescription>
+                  Chọn nhà cung cấp, model và kiểm tra kết nối nhanh. Các tùy chọn ít thay đổi được thu gọn bên dưới.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-5">
+                <ProviderSelector
+                  currentProvider={formState.provider}
+                  providers={config?.providers ?? []}
+                  onSelect={handleProviderSelect}
+                />
 
-            <CardContent className="space-y-6">
-              {/* Master Switch */}
-              <div className="flex items-center justify-between rounded-xl border p-4 bg-muted/20">
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <Label className="text-base font-semibold">
-                      Bật Chat với AI
-                    </Label>
-                    <Badge
-                      variant={formState.enabled ? "default" : "secondary"}
-                      className="text-xs"
-                    >
-                      {formState.enabled ? "Đang bật" : "Đang tắt"}
-                    </Badge>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    Cho phép bot phản hồi thông minh khi thành viên nhắc đến
-                    (@tag) trong các kênh chat.
-                  </p>
-                </div>
-                <Switch
-                  checked={formState.enabled}
-                  onCheckedChange={(enabled) =>
-                    setFormState((prev) => ({ ...prev, enabled }))
+                <ModelSelector
+                  provider={formState.provider}
+                  model={formState.model}
+                  availableModels={availableModels}
+                  isRefreshingModels={isRefreshingModels}
+                  onFetchModels={handleFetchModels}
+                  onChangeModel={(model) =>
+                    setFormState((prev) => ({ ...prev, model }))
                   }
                 />
-              </div>
 
-              {formState.enabled && (
-                <div className="space-y-6 animate-in fade-in-50 duration-200">
-                  <ProviderSelector
-                    currentProvider={formState.provider}
-                    providers={config?.providers ?? []}
-                    onSelect={handleProviderSelect}
-                  />
+                <ConnectionTester
+                  isTesting={isTesting}
+                  testResult={testResult}
+                  onTest={handleTestConnection}
+                />
 
-                  <CredentialsSection
-                    provider={formState.provider}
-                    apiKey={formState.apiKey}
-                    baseUrl={formState.baseUrl}
-                    hasSystemKey={currentProviderInfo?.hasSystemKey}
-                    onChangeApiKey={(apiKey) =>
-                      setFormState((prev) => ({ ...prev, apiKey }))
-                    }
-                    onChangeBaseUrl={(baseUrl) =>
-                      setFormState((prev) => ({ ...prev, baseUrl }))
-                    }
-                    onClear={handleClearCredentials}
-                  />
-
-                  <ModelSelector
-                    provider={formState.provider}
-                    model={formState.model}
-                    availableModels={availableModels}
-                    isRefreshingModels={isRefreshingModels}
-                    onFetchModels={handleFetchModels}
-                    onChangeModel={(model) =>
-                      setFormState((prev) => ({ ...prev, model }))
-                    }
-                  />
-
-                  <ConnectionTester
-                    isTesting={isTesting}
-                    testResult={testResult}
-                    onTest={handleTestConnection}
-                  />
-
-                  <VisionSection
-                    readImages={formState.readImages}
-                    compressImages={formState.compressImages}
-                    onChangeReadImages={(readImages) =>
-                      setFormState((prev) => ({ ...prev, readImages }))
-                    }
-                    onChangeCompressImages={(compressImages) =>
-                      setFormState((prev) => ({ ...prev, compressImages }))
-                    }
-                  />
-
-                  {/* Mô tả Chatbot (Persona theo guild) */}
-                  <div className="space-y-3 rounded-xl border p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Label className="text-sm font-semibold flex items-center gap-2">
-                        <Sparkles className="h-4 w-4 text-primary" />
-                        Mô tả Chatbot (Tính cách, cách xưng hô, thông tin riêng)
-                      </Label>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 gap-1 text-xs"
-                        onClick={() =>
-                          setFormState((prev) => ({
-                            ...prev,
-                            persona: DEFAULT_CHATBOT_PERSONA,
-                          }))
-                        }
-                      >
-                        <RotateCcw className="h-3 w-3" />
-                        Điền mẫu mặc định
-                      </Button>
+                {/* Collapsible: API Key & Base URL */}
+                <Collapsible
+                  open={openCredentials}
+                  onOpenChange={setOpenCredentials}
+                  className="rounded-xl border bg-muted/15"
+                >
+                  <CollapsibleTrigger className="flex w-full items-center justify-between px-4 py-3 text-left transition-colors hover:bg-muted/40">
+                    <div className="flex items-center gap-2">
+                      {openCredentials ? (
+                        <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                      ) : (
+                        <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                      )}
+                      <KeyRound className="h-4 w-4 text-primary" />
+                      <span className="text-sm font-medium">
+                        Tùy chỉnh API Key & Base URL
+                      </span>
                     </div>
-                    <p className="text-xs text-muted-foreground">
-                      Lưu riêng theo từng server. Để trống nếu muốn dùng mô tả mặc định của hệ thống.
-                    </p>
-                    <Textarea
-                      rows={5}
-                      maxLength={2000}
-                      placeholder={DEFAULT_CHATBOT_PERSONA}
-                      value={formState.persona}
-                      onChange={(e) =>
-                        setFormState((prev) => ({
-                          ...prev,
-                          persona: e.target.value,
-                        }))
+                    <Badge variant="outline" className="text-[11px]">
+                      {formState.apiKey.trim()
+                        ? "Đang dùng Key riêng"
+                        : currentProviderInfo?.hasSystemKey
+                          ? "Dùng ENV hệ thống"
+                          : "Chưa có Key"}
+                    </Badge>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent className="border-t p-4">
+                    <CredentialsSection
+                      provider={formState.provider}
+                      apiKey={formState.apiKey}
+                      baseUrl={formState.baseUrl}
+                      hasSystemKey={currentProviderInfo?.hasSystemKey}
+                      onChangeApiKey={(apiKey) =>
+                        setFormState((prev) => ({ ...prev, apiKey }))
+                      }
+                      onChangeBaseUrl={(baseUrl) =>
+                        setFormState((prev) => ({ ...prev, baseUrl }))
+                      }
+                      onClear={handleClearCredentials}
+                    />
+                  </CollapsibleContent>
+                </Collapsible>
+
+                {/* Collapsible: Vision & Image Compression */}
+                <Collapsible
+                  open={openVision}
+                  onOpenChange={setOpenVision}
+                  className="rounded-xl border bg-muted/15"
+                >
+                  <CollapsibleTrigger className="flex w-full items-center justify-between px-4 py-3 text-left transition-colors hover:bg-muted/40">
+                    <div className="flex items-center gap-2">
+                      {openVision ? (
+                        <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                      ) : (
+                        <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                      )}
+                      <Eye className="h-4 w-4 text-primary" />
+                      <span className="text-sm font-medium">
+                        Xử lý Hình ảnh (Vision & Nén ảnh)
+                      </span>
+                    </div>
+                    <Badge variant="outline" className="text-[11px]">
+                      Vision: {formState.readImages ? "Bật" : "Tắt"} • Nén:{" "}
+                      {formState.compressImages ? "Bật" : "Tắt"}
+                    </Badge>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent className="border-t p-4">
+                    <VisionSection
+                      readImages={formState.readImages}
+                      compressImages={formState.compressImages}
+                      onChangeReadImages={(readImages) =>
+                        setFormState((prev) => ({ ...prev, readImages }))
+                      }
+                      onChangeCompressImages={(compressImages) =>
+                        setFormState((prev) => ({ ...prev, compressImages }))
                       }
                     />
-                    <div className="flex justify-end text-[11px] text-muted-foreground">
-                      {formState.persona.length}/2000 ký tự
-                    </div>
-                  </div>
+                  </CollapsibleContent>
+                </Collapsible>
+              </CardContent>
+            </Card>
+          )}
+        </TabsContent>
 
-                  {/* Tham số AI & RAG */}
-                  <div className="space-y-4 rounded-xl border p-4">
-                    <Label className="text-sm font-semibold flex items-center gap-2">
-                      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary/15 text-xs font-bold text-primary">
-                        6
-                      </span>
-                      <Sliders className="h-4 w-4 text-primary" />
-                      Tham số ngữ cảnh, Tool Calling & RAG Memory
-                    </Label>
-
-                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                      <div className="space-y-1.5">
-                        <Label htmlFor="ai-history" className="text-xs">
-                          Số tin nhắn lịch sử (0–50)
-                        </Label>
-                        <Input
-                          id="ai-history"
-                          type="number"
-                          min={0}
-                          max={50}
-                          value={formState.historyLimit}
-                          onChange={(e) =>
-                            setFormState((prev) => ({
-                              ...prev,
-                              historyLimit: parseInt(e.target.value, 10) || 10,
-                            }))
-                          }
-                        />
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <Label htmlFor="ai-rounds" className="text-xs">
-                          Số chu kỳ gọi hàm tối đa (1–5)
-                        </Label>
-                        <Input
-                          id="ai-rounds"
-                          type="number"
-                          min={1}
-                          max={5}
-                          value={formState.maxToolRounds}
-                          onChange={(e) =>
-                            setFormState((prev) => ({
-                              ...prev,
-                              maxToolRounds: parseInt(e.target.value, 10) || 3,
-                            }))
-                          }
-                        />
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <Label htmlFor="ai-tools-round" className="text-xs">
-                          Số hàm tối đa / chu kỳ (1–10)
-                        </Label>
-                        <Input
-                          id="ai-tools-round"
-                          type="number"
-                          min={1}
-                          max={10}
-                          value={formState.maxToolsPerRound}
-                          onChange={(e) =>
-                            setFormState((prev) => ({
-                              ...prev,
-                              maxToolsPerRound:
-                                parseInt(e.target.value, 10) || 5,
-                            }))
-                          }
-                        />
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <Label htmlFor="ai-chunk" className="text-xs">
-                          Giới hạn ký tự / tin nhắn (500–1950)
-                        </Label>
-                        <Input
-                          id="ai-chunk"
-                          type="number"
-                          min={500}
-                          max={1950}
-                          value={formState.maxReplyChunkLength}
-                          onChange={(e) =>
-                            setFormState((prev) => ({
-                              ...prev,
-                              maxReplyChunkLength:
-                                parseInt(e.target.value, 10) || 1500,
-                            }))
-                          }
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 pt-2 border-t">
-                      <div className="flex items-center justify-between gap-2 rounded-lg border p-2.5">
-                        <Label htmlFor="rag-enabled" className="text-xs">
-                          Bật RAG Retrieval
-                        </Label>
-                        <Switch
-                          id="rag-enabled"
-                          checked={formState.ragEnabled}
-                          onCheckedChange={(ragEnabled) =>
-                            setFormState((prev) => ({ ...prev, ragEnabled }))
-                          }
-                        />
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2 rounded-lg border p-2.5">
-                        <Label htmlFor="rag-auto" className="text-xs">
-                          Tự động ghi nhớ mới
-                        </Label>
-                        <Switch
-                          id="rag-auto"
-                          checked={formState.ragAutoRemember}
-                          onCheckedChange={(ragAutoRemember) =>
-                            setFormState((prev) => ({
-                              ...prev,
-                              ragAutoRemember,
-                            }))
-                          }
-                        />
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <Label htmlFor="rag-topk" className="text-xs">
-                          RAG Top-K ký ức (1–20)
-                        </Label>
-                        <Input
-                          id="rag-topk"
-                          type="number"
-                          min={1}
-                          max={20}
-                          value={formState.ragTopK}
-                          onChange={(e) =>
-                            setFormState((prev) => ({
-                              ...prev,
-                              ragTopK: parseInt(e.target.value, 10) || 8,
-                            }))
-                          }
-                        />
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <Label htmlFor="rag-score" className="text-xs">
-                          Ngưỡng tương đồng (0.05–0.95)
-                        </Label>
-                        <Input
-                          id="rag-score"
-                          type="number"
-                          step="0.05"
-                          min={0.05}
-                          max={0.95}
-                          value={formState.ragMinScore}
-                          onChange={(e) =>
-                            setFormState((prev) => ({
-                              ...prev,
-                              ragMinScore: parseFloat(e.target.value) || 0.35,
-                            }))
-                          }
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <ToolsSelector
-                    guildId={guildId}
-                    toolPermissions={formState.toolPermissions}
-                    onChangePermission={handleChangeToolPermission}
-                  />
+        {/* TAB 2: Persona & Advanced Parameters */}
+        <TabsContent value="persona" className="mt-4 space-y-4">
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Sparkles className="h-4 w-4 text-primary" />
+                    Mô tả Chatbot (Tính cách & Cách xưng hô)
+                  </CardTitle>
+                  <CardDescription>
+                    Lưu riêng theo từng server. Để trống sẽ tự dùng prompt mặc định của hệ thống.
+                  </CardDescription>
                 </div>
-              )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 gap-1.5 text-xs"
+                  onClick={() =>
+                    setFormState((prev) => ({
+                      ...prev,
+                      persona: DEFAULT_CHATBOT_PERSONA,
+                    }))
+                  }
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Điền mẫu mặc định
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-1.5">
+                <Textarea
+                  rows={6}
+                  maxLength={2000}
+                  placeholder={DEFAULT_CHATBOT_PERSONA}
+                  value={formState.persona}
+                  onChange={(e) =>
+                    setFormState((prev) => ({
+                      ...prev,
+                      persona: e.target.value,
+                    }))
+                  }
+                />
+                <div className="flex justify-end text-[11px] text-muted-foreground">
+                  {formState.persona.length}/2000 ký tự
+                </div>
+              </div>
+
+              {/* Collapsible: Advanced Numeric & RAG Params */}
+              <Collapsible
+                open={openAdvancedParams}
+                onOpenChange={setOpenAdvancedParams}
+                className="rounded-xl border bg-muted/15"
+              >
+                <CollapsibleTrigger className="flex w-full items-center justify-between px-4 py-3 text-left transition-colors hover:bg-muted/40">
+                  <div className="flex items-center gap-2">
+                    {openAdvancedParams ? (
+                      <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                    ) : (
+                      <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                    )}
+                    <Sliders className="h-4 w-4 text-primary" />
+                    <span className="text-sm font-medium">
+                      Tham số nâng cao (Ngữ cảnh, Tool Calling & RAG)
+                    </span>
+                  </div>
+                  <Badge variant="outline" className="font-mono text-[10px]">
+                    History: {formState.historyLimit} • Rounds:{" "}
+                    {formState.maxToolRounds} • RAG Top-{formState.ragTopK}
+                  </Badge>
+                </CollapsibleTrigger>
+
+                <CollapsibleContent className="border-t p-4 space-y-4">
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="ai-history" className="text-xs">
+                        Số tin nhắn lịch sử (0–50)
+                      </Label>
+                      <Input
+                        id="ai-history"
+                        type="number"
+                        min={0}
+                        max={50}
+                        value={formState.historyLimit}
+                        onChange={(e) =>
+                          setFormState((prev) => ({
+                            ...prev,
+                            historyLimit: parseInt(e.target.value, 10) || 10,
+                          }))
+                        }
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="ai-rounds" className="text-xs">
+                        Chu kỳ gọi hàm tối đa (1–5)
+                      </Label>
+                      <Input
+                        id="ai-rounds"
+                        type="number"
+                        min={1}
+                        max={5}
+                        value={formState.maxToolRounds}
+                        onChange={(e) =>
+                          setFormState((prev) => ({
+                            ...prev,
+                            maxToolRounds: parseInt(e.target.value, 10) || 3,
+                          }))
+                        }
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="ai-tools-round" className="text-xs">
+                        Số hàm tối đa / chu kỳ (1–10)
+                      </Label>
+                      <Input
+                        id="ai-tools-round"
+                        type="number"
+                        min={1}
+                        max={10}
+                        value={formState.maxToolsPerRound}
+                        onChange={(e) =>
+                          setFormState((prev) => ({
+                            ...prev,
+                            maxToolsPerRound: parseInt(e.target.value, 10) || 5,
+                          }))
+                        }
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="ai-chunk" className="text-xs">
+                        Giới hạn ký tự / tin (500–1950)
+                      </Label>
+                      <Input
+                        id="ai-chunk"
+                        type="number"
+                        min={500}
+                        max={1950}
+                        value={formState.maxReplyChunkLength}
+                        onChange={(e) =>
+                          setFormState((prev) => ({
+                            ...prev,
+                            maxReplyChunkLength:
+                              parseInt(e.target.value, 10) || 1500,
+                          }))
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid gap-4 border-t pt-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="flex items-center justify-between gap-2 rounded-lg border p-2.5">
+                      <Label htmlFor="rag-enabled" className="text-xs">
+                        Bật RAG Retrieval
+                      </Label>
+                      <Switch
+                        id="rag-enabled"
+                        checked={formState.ragEnabled}
+                        onCheckedChange={(ragEnabled) =>
+                          setFormState((prev) => ({ ...prev, ragEnabled }))
+                        }
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 rounded-lg border p-2.5">
+                      <Label htmlFor="rag-auto" className="text-xs">
+                        Tự động ghi nhớ mới
+                      </Label>
+                      <Switch
+                        id="rag-auto"
+                        checked={formState.ragAutoRemember}
+                        onCheckedChange={(ragAutoRemember) =>
+                          setFormState((prev) => ({ ...prev, ragAutoRemember }))
+                        }
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="rag-topk" className="text-xs">
+                        RAG Top-K ký ức (1–20)
+                      </Label>
+                      <Input
+                        id="rag-topk"
+                        type="number"
+                        min={1}
+                        max={20}
+                        value={formState.ragTopK}
+                        onChange={(e) =>
+                          setFormState((prev) => ({
+                            ...prev,
+                            ragTopK: parseInt(e.target.value, 10) || 8,
+                          }))
+                        }
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="rag-score" className="text-xs">
+                        Ngưỡng tương đồng (0.05–0.95)
+                      </Label>
+                      <Input
+                        id="rag-score"
+                        type="number"
+                        step="0.05"
+                        min={0.05}
+                        max={0.95}
+                        value={formState.ragMinScore}
+                        onChange={(e) =>
+                          setFormState((prev) => ({
+                            ...prev,
+                            ragMinScore: parseFloat(e.target.value) || 0.35,
+                          }))
+                        }
+                      />
+                    </div>
+                  </div>
+                </CollapsibleContent>
+              </Collapsible>
             </CardContent>
           </Card>
+        </TabsContent>
 
+        {/* TAB 3: Tools RBAC */}
+        <TabsContent value="tools" className="mt-4">
+          <Card>
+            <CardContent className="p-4 sm:p-6">
+              <ToolsSelector
+                guildId={guildId}
+                toolPermissions={formState.toolPermissions}
+                onChangePermission={handleChangeToolPermission}
+              />
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB 4: RAG Memory */}
+        <TabsContent value="memory" className="mt-4">
+          <MemorySettings />
+        </TabsContent>
+      </Tabs>
+
+      {activeSubTab !== "memory" && (
+        <>
           <FloatingSaveBar
             isDirty={isDirty}
             isSaving={isSaving}
@@ -649,12 +800,8 @@ export function ChatbotSettings() {
             onSave={handleSave}
             isSaving={isSaving}
           />
-        </TabsContent>
-
-        <TabsContent value="memory" className="mt-6">
-          <MemorySettings />
-        </TabsContent>
-      </Tabs>
+        </>
+      )}
     </div>
   );
 }

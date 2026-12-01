@@ -421,6 +421,58 @@ export class GuildMemoryService {
     });
   }
 
+  /**
+   * Generate and persist vector embeddings for all memories in this guild that
+   * currently lack one (or all memories when `force` is true).
+   */
+  async backfillEmbeddings(
+    guildId: string,
+    embedOpts?: EmbeddingOptions,
+    force = false,
+  ): Promise<{ updated: number; skipped: number; failed: number }> {
+    if (!guildId || !this.prisma?.isConnected || !this.prisma.guildMemory) {
+      return { updated: 0, skipped: 0, failed: 0 };
+    }
+
+    const rows = await this.prisma.guildMemory.findMany({
+      where: { guildId },
+      orderBy: { updatedAt: 'desc' },
+    });
+
+    let updated = 0;
+    let skipped = 0;
+    let failed = 0;
+
+    for (const row of rows) {
+      if (!force && Array.isArray(row.embedding) && row.embedding.length > 0) {
+        skipped++;
+        continue;
+      }
+
+      const vec = await generateEmbedding(
+        `${row.key}: ${row.value}`,
+        embedOpts,
+      ).catch(() => null);
+
+      if (!vec || vec.length === 0) {
+        failed++;
+        continue;
+      }
+
+      try {
+        await this.prisma.guildMemory.update({
+          where: { id: row.id },
+          data: { embedding: vec },
+        });
+        updated++;
+      } catch {
+        failed++;
+      }
+    }
+
+    return { updated, skipped, failed };
+  }
+
   /** Delete a memory key in a guild */
   async forget(guildId: string, key: string): Promise<boolean> {
     if (!guildId || !key) return false;

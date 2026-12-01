@@ -142,12 +142,30 @@ export interface AiReferenceLink {
   url: string;
 }
 
-export interface AiInteractiveAction {
+export interface AiLinkButtonAction {
   type: 'link_button';
   label: string;
   url: string;
   emoji?: string;
 }
+
+export type AiButtonCallableTool =
+  | 'play_music'
+  | 'get_giftcode'
+  | 'get_xp_rank'
+  | 'get_leaderboard'
+  | 'get_bot_help';
+
+export interface AiToolButtonAction {
+  type: 'tool_button';
+  label: string;
+  tool: AiButtonCallableTool;
+  args?: Record<string, unknown>;
+  style?: 'primary' | 'secondary' | 'success';
+  emoji?: string;
+}
+
+export type AiInteractiveAction = AiLinkButtonAction | AiToolButtonAction;
 
 export interface AiToolCallTrace {
   round: number;
@@ -188,6 +206,7 @@ Bạn PHẢI luôn trả về DUY NHẤT một đối tượng JSON hợp lệ (
     { "label": "Tên nguồn tham khảo", "url": "https://..." }
   ],
   "actions": [
+    { "type": "tool_button", "label": "Phát Chúng Ta Của Hiện Tại", "emoji": "🎵", "style": "success", "tool": "play_music", "args": { "query": "Sơn Tùng M-TP - Chúng Ta Của Hiện Tại" } },
     { "type": "link_button", "label": "Mở liên kết", "url": "https://..." }
   ],
   "files": [
@@ -199,6 +218,8 @@ Bạn PHẢI luôn trả về DUY NHẤT một đối tượng JSON hợp lệ (
 }
 Quy tắc:
 - Mảng "reply" là BẮT BUỘC và có ít nhất 1 phần tử. Nếu trả lời bình thường chỉ cần 1 hoặc nhiều block {"type": "text", "content": "..."}.
+- Khi gợi ý bài hát và công cụ \`play_music\` đang có trong danh sách công cụ được cấp quyền: hãy tạo các nút \`tool_button\` với \`"tool": "play_music"\` và \`"args": { "query": "Nghệ sĩ - Tên bài" }\` (tối đa 5 nút) để người dùng bấm vào là bot tự vào voice phát nhạc luôn (KHÔNG dùng \`link_button\` cho gợi ý phát nhạc).
+- Các \`tool_button\` chỉ hỗ trợ các tool an toàn: \`play_music\`, \`get_giftcode\`, \`get_xp_rank\`, \`get_leaderboard\`, \`get_bot_help\`.
 - Nếu nội dung code/tài liệu dài hoặc người dùng yêu cầu tạo file (HTML, CSS, JS, TS, Python, JSON, Markdown...), hãy ưu tiên gọi tool \`create_file\` HOẶC trả vào mảng \`files\`.
 - Các mảng "ref", "actions", "files", "remember" có thể để [] nếu không cần dùng.
 - Tuyệt đối KHÔNG giả mạo kết quả công cụ. Khi cần dữ liệu hoặc thực hiện hành động, phải gọi function calling thật.

@@ -736,13 +736,36 @@ export class GuildsService {
   /** Test memory retrieval / simulator */
   async testMemoryLookup(guildId: string, text: string) {
     const memoryService = getGuildMemoryService(this.prisma);
-    const memories = await memoryService.findRelevantMemories(
-      guildId,
-      text,
-      [],
-      8,
-    );
+    const chatbot = this.guildSettings.get(guildId).chatbot;
+    const memories = await memoryService.retrieveRagMemories(guildId, text, [], {
+      topK: chatbot?.rag?.topK ?? 8,
+      minScore: chatbot?.rag?.minScore ?? 0.2,
+      embedOpts: chatbot
+        ? {
+            provider: chatbot.provider,
+            apiKey: chatbot.apiKey,
+            baseUrl: chatbot.baseUrl,
+          }
+        : undefined,
+    });
     return { query: text, matched: memories };
+  }
+
+  /** Generate RAG vector embeddings for existing guild memories */
+  async backfillMemoryEmbeddings(guildId: string, force = false) {
+    const memoryService = getGuildMemoryService(this.prisma);
+    const chatbot = this.guildSettings.get(guildId).chatbot;
+    return memoryService.backfillEmbeddings(
+      guildId,
+      chatbot
+        ? {
+            provider: chatbot.provider,
+            apiKey: chatbot.apiKey,
+            baseUrl: chatbot.baseUrl,
+          }
+        : undefined,
+      force,
+    );
   }
 
   /**

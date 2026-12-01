@@ -535,4 +535,22 @@ export class GuildsController {
     const data = await this.guildsService.testMemoryLookup(id, body.query);
     return { success: true, data };
   }
+
+  /** Generate / backfill vector embeddings for existing guild memories */
+  @Post(':id/memories/backfill-embeddings')
+  async backfillMemoryEmbeddings(
+    @Param('id') id: string,
+    @Body() body: { force?: boolean },
+    @Req() req: Request,
+  ) {
+    const user = (req as any).user;
+    if (!this.guildsService.canManageGuild(user.sub, id)) {
+      throw new ForbiddenException('You do not have permission');
+    }
+    const data = await this.guildsService.backfillMemoryEmbeddings(
+      id,
+      Boolean(body?.force),
+    );
+    return { success: true, data };
+  }
 }
