@@ -56,7 +56,7 @@ export function MusicSettings() {
         enabled: data.music?.enabled ?? data.features?.music ?? true,
         defaultVolume: data.music?.defaultVolume ?? 80,
         autoLeaveMinutes: Math.max(0, initialAutoLeaveMinutes),
-        preferredApi: data.music?.preferredApi ?? "youtube",
+        preferredApi: data.music?.preferredApi ?? "spotify",
       },
       onSave: async (next) => {
         const nextMusic: GuildSettings["music"] = {
@@ -183,8 +183,8 @@ export function MusicSettings() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="youtube">YouTube (Mặc định)</SelectItem>
-                    <SelectItem value="spotify">Spotify</SelectItem>
+                    <SelectItem value="spotify">Spotify (Mặc định — tìm tên bài chuẩn hơn)</SelectItem>
+                    <SelectItem value="youtube">YouTube</SelectItem>
                   </SelectContent>
                 </Select>
                 <p className="text-xs text-muted-foreground">

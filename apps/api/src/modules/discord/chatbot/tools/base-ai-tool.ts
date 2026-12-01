@@ -40,6 +40,8 @@ export abstract class BaseAiTool<TArgs = Record<string, unknown>, TResult = unkn
   abstract readonly id: string;
   abstract readonly schema: LlmTool;
   readonly risky: boolean = false;
+  /** Marks long-running tools (image gen, web search, crawl) for Quick-Reply + Follow-up async queue. */
+  readonly isHeavy: boolean = false;
 
   /** Evaluates guild admin tool permission policy against the hard-injected sender. */
   canExecute(ctx: TrustedToolContext): ToolAccessCheck {

@@ -2,7 +2,10 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { Logger } from '@nestjs/common';
 import type { Message } from 'discord.js';
-import type { GuildSettings } from 'shared/src/types/settings.types';
+import {
+  CHATBOT_TOOLS,
+  type GuildSettings,
+} from 'shared/src/types/settings.types';
 import {
   AI_OUTPUT_SCHEMA_INSTRUCTION,
   type AiRetrievedMemory,
@@ -236,7 +239,7 @@ export class ChatbotService {
       chatbot.persona?.trim() || DEFAULT_CHATBOT_PERSONA;
 
     const systemWithContext =
-      `## Tính cách, Cách xưng hô & Mô tả Bot tại server này\n${personaPrompt}\n\n` +
+      `## Server-Specific Bot Persona & Addressing Style\n${personaPrompt}\n\n` +
       `${this.systemPrompt}` +
       this.buildToolSection(permittedTools) +
       `\n\n${AI_OUTPUT_SCHEMA_INSTRUCTION}`;
@@ -268,6 +271,36 @@ export class ChatbotService {
       ReturnType<ToolExecutionEngine['runConversation']>
     >['traces'] = [];
     const startedAt = Date.now();
+    let quickAckMessage: Message | null = null;
+
+    const sendOrUpdateQuickAck = async (
+      toolIds: string[],
+      queuePosition: number,
+    ) => {
+      const isEn = settings.language === 'en';
+      const labels = Array.from(new Set(toolIds)).map(
+        (id) => CHATBOT_TOOLS.find((t) => t.id === id)?.label ?? id,
+      );
+      const labelText = labels.map((l) => `**${l}**`).join(', ');
+      const ackContent =
+        queuePosition > 0
+          ? isEn
+            ? `⏳ Queued (#${queuePosition}) for ${labelText}... I will follow up as soon as it's ready!`
+            : `⏳ Đang xếp hàng (vị trí **#${queuePosition}**) cho tác vụ ${labelText}... Mình sẽ gửi kết quả ngay khi xong nhé!`
+          : isEn
+            ? `⏳ Working on ${labelText}... Please hold on, I'll follow up shortly!`
+            : `⏳ Đang xử lý ${labelText}... Bạn đợi mình một chút, xong mình gửi kết quả liền nha!`;
+
+      try {
+        if (!quickAckMessage) {
+          quickAckMessage = await message.reply(ackContent);
+        } else {
+          await quickAckMessage.edit(ackContent);
+        }
+      } catch {
+        // ignore Discord edit/reply errors
+      }
+    };
 
     try {
       const execResult = await this.toolExecutor.runConversation(
@@ -283,6 +316,9 @@ export class ChatbotService {
           },
           maxRounds: chatbot.maxToolRounds ?? 3,
           maxToolsPerRound: chatbot.maxToolsPerRound ?? 5,
+          onHeavyTask: async ({ toolIds, queuePosition }) => {
+            await sendOrUpdateQuickAck(toolIds, queuePosition);
+          },
         },
       );
       finalText = execResult.finalText;
@@ -318,6 +354,9 @@ export class ChatbotService {
           '⚠️ API key không hợp lệ hoặc không có quyền truy cập. Kiểm tra lại cấu hình chatbot.';
       } else {
         userMsg = `❌ Lỗi khi gọi AI: ${msg}`;
+      }
+      if (quickAckMessage) {
+        await (quickAckMessage as Message).delete().catch(() => {});
       }
       await message.reply(userMsg).catch(() => {});
       return;
@@ -378,25 +417,31 @@ export class ChatbotService {
       }
     }
 
-    // 7. Dispatch reply blocks, embeds, ref links, action buttons, and temp files
-    await dispatchAiResponse(
-      message,
-      structured,
-      trustedCtx.generatedFiles,
-      chatbot.maxReplyChunkLength ?? 1500,
-    );
+    // 7. Dispatch follow-up reply blocks, embeds, ref links, action buttons, and temp files
+    try {
+      await dispatchAiResponse(
+        message,
+        structured,
+        trustedCtx.generatedFiles,
+        chatbot.maxReplyChunkLength ?? 1500,
+      );
+    } finally {
+      // Clean up temporary "⏳ Working on..." quick-ack message once follow-up is delivered
+      if (quickAckMessage) {
+        await (quickAckMessage as Message).delete().catch(() => {});
+      }
+    }
   }
 
   private buildToolSection(tools: LlmTool[]): string {
     if (tools.length === 0) {
       return (
-        '\n\n## Công cụ được cấp quyền cho người nhắn hiện tại\n' +
-        'Người nhắn hiện tại KHÔNG có quyền dùng công cụ nào. Trả lời bằng kiến thức của bạn và ' +
-        'không gọi công cụ.'
+        '\n\n## Permitted Tools for Current Sender\n' +
+        'The current sender has NO permitted tools. Answer using your knowledge and do not attempt to call tools.'
       );
     }
     const lines = tools.map((t) => `- \`${t.name}\`: ${t.description}`);
-    return `\n\n## Công cụ được cấp quyền cho người nhắn hiện tại\n${lines.join('\n')}`;
+    return `\n\n## Permitted Tools for Current Sender\n${lines.join('\n')}`;
   }
 
   private stripMention(message: Message): string {

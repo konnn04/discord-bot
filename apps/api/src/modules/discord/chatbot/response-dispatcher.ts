@@ -1,6 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import sharp from 'sharp';
 import {
   ActionRowBuilder,
   AttachmentBuilder,
@@ -20,6 +21,7 @@ import {
   ALLOWED_BUTTON_TOOLS,
   registerAiToolButton,
 } from './ai-button.registry';
+import { sanitizeSvgMarkup } from './tools/draw-svg.tool';
 
 /**
  * Parses LLM raw output into the canonical `AiChatResponsePayload`.
@@ -73,48 +75,112 @@ export function parseAiResponsePayload(
     }
   }
 
+  // Never dump raw `{ "reply": ... }` JSON to Discord if the model produced broken JSON
+  const salvaged = salvageMalformedAiJson(trimmed, traces);
+  if (salvaged) return salvaged;
+
   return {
     reply: [{ type: 'text', content: trimmed }],
     funcalled: traces,
   };
 }
 
-function extractJsonObject(raw: string): Record<string, any> | null {
+/**
+ * Attempts to repair common LLM JSON mistakes:
+ * - JS string concatenation: `"foo" + "bar"` or `"foo" + ""bar"" + "baz"`
+ * - Trailing commas before `}` or `]`
+ */
+function repairCommonJsonGlitches(raw: string): string {
+  return (
+    raw
+      // Fix `" + ""inner"" + "` -> `\"inner\"`
+      .replace(/"\s*\+\s*""([^"\n]*?)""\s*\+\s*"/g, '\\"$1\\"')
+      // Fix standard JS string concatenation `" + "`
+      .replace(/"\s*\+\s*"/g, '')
+      // Remove trailing commas before closing brace/bracket
+      .replace(/,\s*([}\]])/g, '$1')
+  );
+}
+
+function tryParseJsonObject(raw: string): Record<string, any> | null {
   try {
-    const direct = JSON.parse(raw);
-    if (direct && typeof direct === 'object' && !Array.isArray(direct)) {
-      return direct;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed;
     }
   } catch {
-    // fallback
-  }
-
-  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
-  if (fenced) {
     try {
-      const parsed = JSON.parse(fenced[1]);
+      const repaired = repairCommonJsonGlitches(raw);
+      const parsed = JSON.parse(repaired);
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         return parsed;
       }
     } catch {
-      // fallback
+      // give up on JSON.parse
     }
+  }
+  return null;
+}
+
+function extractJsonObject(raw: string): Record<string, any> | null {
+  const direct = tryParseJsonObject(raw);
+  if (direct) return direct;
+
+  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
+  if (fenced) {
+    const parsed = tryParseJsonObject(fenced[1]);
+    if (parsed) return parsed;
   }
 
   const first = raw.indexOf('{');
   const last = raw.lastIndexOf('}');
   if (first !== -1 && last > first) {
-    try {
-      const parsed = JSON.parse(raw.slice(first, last + 1));
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return parsed;
-      }
-    } catch {
-      // fallback
-    }
+    const parsed = tryParseJsonObject(raw.slice(first, last + 1));
+    if (parsed) return parsed;
   }
 
   return null;
+}
+
+/**
+ * Last-resort extractor when the LLM clearly emitted our JSON envelope
+ * (`"reply": [...]`) but truncated or broke syntax so JSON.parse failed.
+ * Extracts readable `"content"` text and valid `"actions"` array so users
+ * never see raw JSON dumped into Discord chat.
+ */
+function salvageMalformedAiJson(
+  raw: string,
+  traces: AiToolCallTrace[],
+): AiChatResponsePayload | null {
+  if (!/"reply"\s*:\s*\[/.test(raw)) return null;
+
+  const repaired = repairCommonJsonGlitches(raw);
+  const contentMatch = repaired.match(/"content"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+  if (!contentMatch) return null;
+
+  let text = contentMatch[1];
+  try {
+    text = JSON.parse(`"${text}"`);
+  } catch {
+    text = text.replace(/\\n/g, '\n').replace(/\\"/g, '"');
+  }
+
+  let actions: any[] = [];
+  const actionsMatch = repaired.match(/"actions"\s*:\s*(\[[\s\S]*?\])\s*(?:,|\})/);
+  if (actionsMatch) {
+    try {
+      const arr = JSON.parse(actionsMatch[1]);
+      if (Array.isArray(arr)) actions = arr.filter(isValidAction);
+    } catch {
+      // ignore
+    }
+  }
+
+  return {
+    reply: [{ type: 'text', content: text.trim() }],
+    funcalled: traces,
+    actions,
+  };
 }
 
 function normalizeReplyBlocks(rawBlocks: unknown[]): AiReplyBlock[] {
@@ -274,9 +340,36 @@ export async function dispatchAiResponse(
     if (uniqueFiles.size > 0) {
       tempDir = await mkdtemp(join(tmpdir(), 'foxybot-ai-'));
       for (const file of uniqueFiles.values()) {
+        // If LLM returned an .svg file directly in files[], auto-render it to PNG so Discord displays an image!
+        if (
+          file.encoding !== 'base64' &&
+          file.filename.toLowerCase().endsWith('.svg') &&
+          /<svg\b/i.test(file.content)
+        ) {
+          try {
+            const cleanSvg = sanitizeSvgMarkup(file.content);
+            const pngBuf = await sharp(Buffer.from(cleanSvg, 'utf8'), {
+              density: 144,
+            })
+              .resize({ width: 1024, height: 768, fit: 'inside' })
+              .flatten({ background: '#0f172a' })
+              .png({ compressionLevel: 8 })
+              .toBuffer();
+            const pngName = file.filename.replace(/\.svg$/i, '.png');
+            attachments.push(new AttachmentBuilder(pngBuf, { name: pngName }));
+            continue;
+          } catch {
+            // fall through to attach raw svg file
+          }
+        }
+
         const filePath = join(tempDir, file.filename);
-        await writeFile(filePath, file.content, 'utf8');
-        attachments.push(new AttachmentBuilder(filePath, { name: file.filename }));
+        const buf =
+          file.encoding === 'base64'
+            ? Buffer.from(file.content, 'base64')
+            : Buffer.from(file.content, 'utf8');
+        await writeFile(filePath, buf);
+        attachments.push(new AttachmentBuilder(buf, { name: file.filename }));
       }
     }
 

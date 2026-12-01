@@ -32,42 +32,46 @@ The bot is designed around a presentation-agnostic **Action Pattern**, allowing 
 
 ## ✨ Key Features
 
-### 🤖 1. AI Chatbot with Vision & Long-Term Memory
-- **Multi-Provider LLM Integration**: Connects to **Google Gemini**, **DeepSeek**, and **AgentRouter / OpenRouter** (supporting OpenAI-compatible models such as GPT-5.6, Claude 3.7, DeepSeek v4).
-- **Secure Tool Calling**: Per-guild whitelist (`allowedTools`). The AI can autonomously play music, query server info, check giftcodes, search memory, or manage voice channels—only when authorized by administrators.
-- **Vision Capabilities**: Automatically detects and processes attached images with pre-compression via `sharp` to conserve token usage.
-- **Persistent Server Memory (`GuildMemory`)**: The chatbot extracts facts during natural conversations (`"remember": [...]`), persists them to PostgreSQL, and recalls them via the `search_memory` tool or the Web Dashboard.
-- **Modular Prompt Engineering**: Markdown-based system prompts (`prompts/*.md`) concatenated dynamically at runtime.
+### 🤖 1. AI Chatbot, Hybrid RAG Memory & Creative Tool Engine
+- **Multi-Provider LLM Integration**: Connects to **Google Gemini**, **DeepSeek**, and **AgentRouter / OpenRouter** (OpenAI-compatible models) with per-guild custom API keys, base URLs, models, and customizable **Persona**.
+- **Class-Based 4-Level RBAC Tool Engine (`BaseAiTool`)**: Granular per-guild tool permissions (`off`, `everyone`, `admin`, `role`) enforced via hard-injected `TrustedToolContext` and a sequential FIFO multi-turn execution engine (`ToolExecutionEngine`).
+- **Rich AI Tool Suite**:
+  - **Web & Knowledge**: Live web search (`web_search` via Brave Search API), web page reader (`read_web_page`), and bot self-documentation (`get_bot_help`).
+  - **Creative & Media Generation**: AI image generation (`generate_image` via Pollinations Flux), vector-to-PNG drawing (`draw_svg` via `sharp` with XSS/SSRF sanitization), multi-track 8-bit NES chiptune synthesizer (`generate_chiptune` — `pulse1`, `pulse2`, `triangle`, `noise` drums exported as WAV), single-file export (`create_file`), and multi-file ZIP bundler (`create_zip` with generated asset bundling).
+  - **Server Actions**: Music playback, XP/leaderboard lookup, giftcode lookup, voice channel management, and moderation.
+- **Per-Guild Heavy Task Queue & Quick-Reply/Follow-up**: Rate-limited heavy-task queue (max 2 concurrent per guild) that sends an immediate localized `⏳` quick reply and automatically deletes it once the final follow-up is delivered.
+- **PostgreSQL Hybrid RAG Memory (`GuildMemory` + `pgvector`)**: Extracts facts during conversations (`remember`), stores semantic embeddings (`EmbeddingService`), retrieves memories via hybrid vector + keyword + importance + recency scoring, and supports one-click RAG backfill from the Dashboard.
+- **Structured JSON I/O & Executable `tool_button`**: Unified request/response schema (`ai-protocol.types.ts`) with full reply context (`replyAttach`), resilient JSON repair, and clickable Discord buttons (`tool_button`) that trigger authorized tools on click.
+- **Vision & English System Prompts**: Automatic image attachment inspection with `sharp` pre-compression and modular English system prompts (`prompts/*.md`) that respond naturally in the user's language.
 
 ### 🎁 2. Unified Multi-Game Giftcode Engine
-- **Dual Retrieval Engine**:
+- **Unified Global Scheduler**: A single cron pipeline drives both retrieval engines:
   - **HoYoverse API** (`michosgc`): Genshin Impact, Honkai: Star Rail, Zenless Zone Zero, Honkai Impact 3rd, Tears of Themis.
   - **Web Scraper Crawler** (`giftcode-crawler`): Wuthering Waves, Neverness to Everness (NTE), Arknights, Endfield, Where Winds Meet.
 - **Smart Role Notifications**: Configure notifications per guild with either a shared role tag (`common`) or dedicated role tags per game (`perGame`).
-- **Deduplication**: Hash-based cache (`GiftcodeCache`) eliminates duplicate pings.
+- **Deduplication & Crawl Audit Logs**: Hash-based cache (`GiftcodeCache`) eliminates duplicate pings, while `GiftcodeCrawlLog` records crawl history viewable and triggerable on demand from the Web Dashboard.
 
 ### 🎵 3. High-Fidelity Music & Voice Streaming
-- **Multi-Source Playback**: Streams from YouTube and Spotify through a self-hosted custom music server.
+- **Multi-Source Playback**: Streams from Spotify (default, with YouTube fallback) and YouTube through a self-hosted custom music server, with per-guild enable/disable gate, preferred API selection, and `0`-minute never-auto-leave support.
 - **Full Playback Controls**: Play, pause, resume, skip, queue reordering, loop modes, volume adjustments, and song removal.
 - **Synced Lyrics & Recommendations**: Real-time lyrics fetching powered by [LRCLIB](https://lrclib.net/) and smart music recommendations based on listening history.
 - **Text-to-Speech (TTS)**: Natural voice synthesis in voice channels powered by `edge-tts-universal`.
 - **Interactive Web Player**: Real-time music controller on the Web Dashboard synchronized via **Socket.IO**.
 
 ### 📊 4. Leveling (XP) & Role Rank System
-- **In-Memory Batching (`XpBufferService`)**: Accumulates voice and text XP in memory with anti-spam cooldowns, flushing to PostgreSQL via `$transaction` every 30 seconds for peak database performance.
-- **Role Rank**: Automatically assigns non-stacking Discord roles when members hit configured level milestones.
+- **In-Memory Batching (`XpBufferService`)**: Accumulates voice and text XP in memory with configurable anti-spam cooldowns (min 60s), flushing to PostgreSQL via `$transaction` every 30 seconds for peak database performance.
+- **Flexible Level-Up Alerts & Role Rank**: Supports 3 level-up notification modes (`off`, `channel`, `dm`) and automatically assigns non-stacking Discord roles at configured level milestones (unified in the XP settings tab).
 - **Canvas Visuals**: High-performance backend image rendering for Rank Cards and Welcome Cards using `@napi-rs/canvas`.
 
 ### 🖥️ 5. Real-Time Web Dashboard (`apps/web`)
 - Built with **React 19**, **Vite 7**, **Tailwind CSS v4**, and **shadcn/ui**.
 - **Discord OAuth2 Authentication**: Secure JWT-based session management.
-- **Server Overview & Member Directory**: Real-time analytics, online member graphs, and member management.
-- **Visual Settings Studio**:
-  - **Welcome & Leave Designer**: Live preview of Canvas cards, custom text placeholders, and Embed builders.
-  - **Chatbot & Tool Studio**: Select LLM providers, enter custom API keys, customize models, and toggle tool permissions.
-  - **Server Memory Manager**: Search, view, edit, and delete memories stored by the AI.
-  - **Giftcode & Notification Hub**: Enable individual games and map ping roles.
-  - **Role Rank Editor**: Configure level-to-role mapping rules with drag-and-drop ease.
+- **Server Overview, Members & Global Confirm Dialogs**: Real-time analytics, online member graphs, and safe member moderation (Kick, Timeout, Remove Timeout) with reason inputs, duration pickers, and toast feedback.
+- **Reorganized 8-Tab Settings Studio** (`General`, `Welcome`, `XP`, `Music`, `Coding`, `Game`, `AI`, `Debug`):
+  - **Welcome & Leave Designer**: 2-column editor with live preview for Welcome Cards, Welcome DM, Leave messages, and Embed builders.
+  - **4-Subtab AI Studio**: Connection & Model (including optional Brave Search API key), Persona & Parameters, 5-group RBAC Tool Permissions, and RAG Memory Manager with one-click embedding backfill.
+  - **Game & Giftcode Hub**: Enable individual games, map ping roles, inspect `GiftcodeCrawlLog`, and trigger manual crawls.
+  - **In-Memory Debug Log Console**: Per-guild Debug tab and Global Debug console (`/admin/debug`) with Card / Raw Log views, copy/download `.log`, and rate-limited Discord error channel alerts.
 
 ### 📅 6. Meetings Tracking & Public Reports
 - Track attendance for voice meetings with join/leave timelines.
@@ -92,27 +96,31 @@ discord-bot/
 │   │       ├── main.ts           # Server bootstrap & Swagger documentation
 │   │       └── modules/
 │   │           ├── auth/         # Discord OAuth2 & JWT authentication
-│   │           ├── discord/      # Bot core: actions, chatbot, commands, events, music
+│   │           ├── debug/        # In-memory ring-buffer logs & Discord error alerts
+│   │           ├── discord/      # Bot core: actions, chatbot (+ tools/RAG), commands, events, music
 │   │           ├── giftcode/     # Unified giftcode notification service
 │   │           ├── giftcode-crawler/ # Scraper for non-HoYoverse games
-│   │           ├── guilds/       # Guild REST API & settings endpoints
+│   │           ├── guilds/       # Guild REST API, settings & memory endpoints
 │   │           ├── meetings/     # Voice meeting session tracking & report API
-│   │           ├── michosgc/     # HoYoverse giftcode poller
+│   │           ├── michosgc/     # Unified global giftcode scheduler & HoYoverse poller
 │   │           ├── presence/     # Lanyard-compatible public presence API
 │   │           ├── prisma/       # Prisma database service
 │   │           ├── settings/     # In-memory cached settings manager
 │   │           └── xp/           # XP batching buffer & leaderboard calculator
 │   └── web/                      # React 19 + Vite 7 admin dashboard
 │       └── src/
-│           ├── components/       # shadcn/ui components & layouts
+│           ├── components/       # shadcn/ui components, confirm dialog, debug log viewer
 │           ├── hooks/            # Data-fetching & state hooks
-│           ├── pages/            # Admin, settings, music player, reports
-│           └── routes/           # React Router 7 route definitions
+│           ├── pages/            # Admin, 8-tab settings, global debug, music player, reports
+│           ├── routes/           # React Router 7 route definitions
+│           └── stores/           # Zustand stores (including global confirm store)
 ├── packages/
 │   └── shared/                   # Shared TypeScript types, schemas & constants
-│       └── src/types/            # settings.types.ts, discord.types.ts, music.types.ts
+│       └── src/
+│           ├── constants/        # chatbot-default.ts & shared defaults
+│           └── types/            # settings.types.ts, ai-protocol.types.ts, discord.types.ts, music.types.ts
 ├── Dockerfile                    # Multi-stage production container build
-├── docker-compose.yml            # Full production stack (API, Web, Postgres, Redis)
+├── docker-compose.yml            # Full production stack (API, Web, pgvector/pg16, Redis)
 └── .env.example                  # Environment configuration template
 ```
 
@@ -123,7 +131,7 @@ discord-bot/
 ### Prerequisites
 - **Node.js**: `v20.0.0` or higher
 - **pnpm**: `v10.0.0` or higher
-- **PostgreSQL**: `v14` or higher
+- **PostgreSQL**: `v16` or higher (with `pgvector` support; `pgvector/pgvector:pg16` is preconfigured in Docker Compose)
 - **Discord Bot Token**: Create an application at the [Discord Developer Portal](https://discord.com/developers/applications) with all Privileged Intents enabled (Message Content, Server Members, Presence).
 
 ### 1. Clone and Install Dependencies
@@ -146,6 +154,7 @@ DISCORD_CLIENT_ID="your_discord_client_id"
 DISCORD_CLIENT_SECRET="your_discord_client_secret"
 JWT_SECRET="your_random_jwt_secret"
 GEMINI_API_KEY="your_gemini_api_key"
+SEARCH_BRAVE_API_KEY="" # Optional — enables AI `web_search` tool (can also be set per guild)
 ```
 
 ### 3. Initialize the Database
@@ -200,6 +209,8 @@ docker-compose up -d --build
 
 - [discord.js](https://discord.js.org/) & [@discordjs/voice](https://github.com/discordjs/voice) — Discord API & voice streaming
 - [Google Gemini API](https://ai.google.dev/) / [DeepSeek](https://deepseek.com/) / [OpenRouter](https://openrouter.ai/) — AI Chatbot LLMs
+- [Brave Search API](https://brave.com/search/api/) — Live web search for the AI `web_search` tool
+- [Pollinations.ai](https://pollinations.ai/) — Provider-agnostic AI image generation (`generate_image`)
 - [nekos.best](https://nekos.best/) — Anime-style reaction media
 - [hoyo-codes](https://docs.hb.seria.moe/) by Seria — HoYoverse giftcode API
 - [LRCLIB](https://lrclib.net/) — Synchronized lyrics database

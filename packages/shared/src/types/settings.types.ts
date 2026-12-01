@@ -181,6 +181,8 @@ export interface GuildSettings {
     };
     /** Mô tả tính cách, cách xưng hô & thông tin riêng của bot theo từng guild */
     persona?: string;
+    /** Brave Search API Key (tùy chọn, bỏ trống sẽ dùng BRAVE_API_KEY trong .env) */
+    braveApiKey?: string;
   };
 
   // Debug & Diagnostics (in-memory ring buffer per guild + optional Discord error channel)
@@ -375,10 +377,45 @@ export const CHATBOT_TOOLS: ChatbotToolMeta[] = [
     risky: false,
   },
   {
+    id: 'web_search',
+    label: 'Tìm kiếm Internet (Brave Search)',
+    description:
+      'Tìm kiếm thông tin mới nhất trên Internet (tin tức, bài hát, ca sĩ, tài liệu...) qua Brave Search API.',
+    risky: false,
+  },
+  {
     id: 'create_file',
     label: 'Tạo & gửi tệp đính kèm',
     description:
       'Tạo file tạm (HTML, CSS, JS, code dài, JSON, Markdown...) và gửi đính kèm trực tiếp vào tin nhắn Discord.',
+    risky: false,
+  },
+  {
+    id: 'create_zip',
+    label: 'Đóng gói nhiều file thành ZIP',
+    description:
+      'Tạo project nhiều file/thư mục (mini-game, web app...) và tự gom kèm ảnh/âm thanh đã tạo thành 1 file .zip duy nhất.',
+    risky: false,
+  },
+  {
+    id: 'draw_svg',
+    label: 'Vẽ sơ đồ / Biểu đồ (SVG → PNG)',
+    description:
+      'AI tự vẽ đồ họa vector SVG (sơ đồ, biểu đồ, bảng, poster chữ...) rồi render sang ảnh PNG gửi lên Discord.',
+    risky: false,
+  },
+  {
+    id: 'generate_image',
+    label: 'Vẽ ảnh AI (Flux Image Gen)',
+    description:
+      'Tạo ảnh minh họa, nhân vật, mèo, phong cảnh, meme sắc nét bằng AI (miễn phí qua Flux, dùng được với mọi LLM).',
+    risky: false,
+  },
+  {
+    id: 'generate_chiptune',
+    label: 'Tạo nhạc 8-bit nhiều track (Chiptune WAV)',
+    description:
+      'Tổng hợp nhạc 8-bit kiểu NES nhiều kênh đồng thời (pulse1, pulse2, triangle bass, noise drums) và xuất file .wav nghe trực tiếp trên Discord.',
     risky: false,
   },
   {
@@ -610,7 +647,7 @@ export function createDefaultGuildSettings(guildId: string): GuildSettings {
       enabled: true,
       defaultVolume: 80,
       autoLeaveTimeout: 120, // 2 minutes (0 = never leave)
-      preferredApi: 'youtube',
+      preferredApi: 'spotify',
     },
     dailyLeetCode: {
       channelId: null,

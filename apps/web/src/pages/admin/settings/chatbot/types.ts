@@ -37,6 +37,7 @@ export interface ChatbotFormState {
   ragMinScore: number;
   ragAutoRemember: boolean;
   persona: string;
+  braveApiKey: string;
 }
 
 export interface TestResult {

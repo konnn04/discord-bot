@@ -16,30 +16,33 @@ discord-bot/
 │   │       ├── main.ts       # Application entrypoint & Swagger setup
 │   │       └── modules/
 │   │           ├── auth/     # Discord OAuth2 & JWT session management
-│   │           ├── discord/  # Discord bot core (commands, events, actions, chatbot, music)
+│   │           ├── debug/    # In-memory ring-buffer logs, exception filter & Discord alerts
+│   │           ├── discord/  # Bot core (commands, events, actions, chatbot + tools, music)
 │   │           ├── giftcode/ # Unified giftcode notification dispatcher
 │   │           ├── giftcode-crawler/ # Web scraper for non-HoYoverse games
-│   │           ├── guilds/   # Server management & settings REST endpoints
+│   │           ├── guilds/   # Server management, settings & memory REST endpoints
 │   │           ├── meetings/ # Voice meeting tracking & public reports
-│   │           ├── michosgc/ # HoYoverse API poller (Genshin, HSR, HI3, ZZZ, ToT)
+│   │           ├── michosgc/ # Unified global giftcode scheduler & HoYoverse API poller
 │   │           ├── presence/ # Lanyard-compatible public presence REST API
 │   │           ├── prisma/   # PrismaService database client
 │   │           ├── settings/ # In-memory caching & persistence for settings
 │   │           └── xp/       # XP tracking buffer & leaderboard calculations
 │   └── web/                  # React 19 + Vite 7 frontend dashboard
 │       └── src/
-│           ├── components/   # UI components (shadcn/ui, layout, forms)
+│           ├── components/   # UI components (shadcn/ui, layout, confirm-dialog, debug viewer)
 │           ├── hooks/        # Custom React hooks
 │           ├── lib/          # Utilities, API client, route definitions
-│           ├── pages/        # Dashboard, settings, music controller, reports
-│           └── routes/       # React Router 7 route definitions
+│           ├── pages/        # Dashboard, 8-tab settings studio, global debug, music, reports
+│           ├── routes/       # React Router 7 route definitions
+│           └── stores/       # Zustand stores (including global confirm.store.ts)
 ├── packages/
 │   └── shared/               # Shared types, interfaces, schemas, and constants
 │       └── src/
-│           └── types/        # settings.types.ts, discord.types.ts, api.types.ts, music.types.ts
+│           ├── constants/    # chatbot-default.ts, shared defaults
+│           └── types/        # settings.types.ts, ai-protocol.types.ts, discord.types.ts, api.types.ts, music.types.ts
 ├── Dockerfile                # Multi-stage production container build
-├── docker-compose.yml        # Production stack (API, Web, PostgreSQL, Redis)
-└── docker-compose.local.yml  # Local dev helper services
+├── docker-compose.yml        # Production stack (API, Web, pgvector/pg16, Redis)
+└── docker-compose.local.yml  # Local dev helper services (pgvector/pg16, Redis)
 ```
 
 ---
@@ -52,16 +55,16 @@ discord-bot/
 - Use the `shared` path mapping (e.g., `import type { GuildSettings, LlmProviderType } from 'shared/src/types/settings.types'`).
 - When adding or modifying shared types, ensure `pnpm --filter shared build` compiles successfully.
 
-### 2. Database & Persistence (Prisma + PostgreSQL)
+### 2. Database & Persistence (Prisma + PostgreSQL / `pgvector`)
 - Prisma is strictly located inside `apps/api/prisma/schema.prisma`.
-- Database engine: **PostgreSQL**.
+- Database engine: **PostgreSQL 16** with `pgvector` (`pgvector/pgvector:pg16` in Docker Compose).
 - Guild and Global settings are stored as structured `JSONB` in the `Guild` and `GlobalSetting` models, never as local filesystem files.
 - Dedicated relational models are used for:
   - `User`, `GuildMember`, `GuildMemberXp` (XP & Leaderboard history per month/year)
-  - `GuildMemory` (per-guild long-term memory for AI chatbot)
+  - `GuildMemory` (per-guild Hybrid RAG long-term memory with `category`, `entityId`, `importance`, `accessCount`, `lastAccessedAt`, and `embedding Float[]`)
   - `MeetingReport` (voice meeting session attendance)
   - `MusicHistory` (playback logs for user recommendations)
-  - `GiftcodeCache` (hash-based deduplication)
+  - `GiftcodeCache` (hash-based deduplication) & `GiftcodeCrawlLog` (crawl execution audit history)
   - `PublicPresence`, `OnlinePresenceLog` (presence snapshots)
   - `StalkerSubscription`, `StalkerOptOut` (social activity tracking)
   - `AnimeTrack`, `AnimeEpisodeNotified` (anime broadcast schedules)
@@ -71,8 +74,8 @@ discord-bot/
 To maintain clean separation of concerns and avoid code duplication:
 - Core business operations are encapsulated as **Actions** in `apps/api/src/modules/discord/actions/` (e.g. music playback, voice channel operations, member management, giftcode lookups, memory search).
 - Every action accepts a normalized `ActionContext` (`guild`, `actor`, `client`, `deps`, `voiceChannel`, `textChannelId`) and returns an `ActionResult<T>` (`{ ok, message, data }`).
-- **Slash Commands** (`commands/`) and **AI Chatbot Tools** (`chatbot/tools.ts`) both invoke the exact same action handlers.
-- Chatbot tool schemas (`ToolSchema`) are co-located with their corresponding actions.
+- **Slash Commands** (`commands/`) and **AI Chatbot Tools** (`chatbot/tools/`) invoke the exact same action handlers, with AI-specific tools extending `BaseAiTool`.
+- Chatbot tool schemas (`ToolSchema`) are co-located with their corresponding actions or `BaseAiTool` classes.
 
 ### 4. Settings System: Hybrid In-Memory + PostgreSQL
 - High-frequency Discord events require zero-latency configuration access.
@@ -87,36 +90,46 @@ To maintain clean separation of concerns and avoid code duplication:
 - Role Rank automatically awards non-stacking Discord roles when members cross configured level thresholds.
 - Dynamic rank cards and welcome cards are rendered on the backend using `@napi-rs/canvas`.
 
-### 6. AI Chatbot & Memory Architecture
+### 6. AI Chatbot, Hybrid RAG & Tool Execution Architecture
 - **Multi-Provider LLM Integration**:
-  - Google Gemini (`gemini-flash-lite-latest`, etc.)
-  - DeepSeek (`deepseek-chat`)
-  - AgentRouter / OpenRouter (OpenAI-compatible endpoints: GPT-5.6, Claude, DeepSeek v4, etc.)
-  - Per-guild custom API key, base URL, and model overrides supported via Web Dashboard.
-- **Strict Security & Tool Whitelisting**:
-  - The chatbot only receives tools explicitly enabled in the guild's `chatbot.allowedTools` list.
-  - High-impact/risky tools (e.g., kick, rename voice, change nickname) are disabled by default.
-- **Vision & Image Processing**:
-  - Automatic image attachment inspection (`readImages`).
-  - Pre-compression and dimension optimization via `sharp` (`compressImages`).
-- **Per-Guild Long-Term Memory (`GuildMemory`)**:
-  - Chatbot extracts memorable facts into a structured JSON contract (`"remember": [{ key, value }]`).
-  - Saved in the database per guild; queried via `search_memory` tool or managed via the Web Dashboard.
-- **Modular System Prompts**:
-  - Prompt templates in `apps/api/src/modules/discord/chatbot/prompts/*.md` are loaded and combined alphabetically.
+  - Google Gemini (`gemini-flash-lite-latest`, etc.), DeepSeek (`deepseek-chat`), and AgentRouter / OpenRouter (OpenAI-compatible endpoints).
+  - Per-guild custom API key, base URL, model, Brave Search API key (`chatbot.braveApiKey` -> `SEARCH_BRAVE_API_KEY`), numeric parameters, and customizable **Persona** (`packages/shared/src/constants/chatbot-default.ts`).
+- **Class-Based `BaseAiTool` & 2-Layer 4-Level RBAC**:
+  - All AI tools inherit from `BaseAiTool` (`chatbot/tools/base-ai-tool.ts`) and are registered in `AiToolRegistry` (`chatbot/tools/tool-registry.ts`).
+  - Per-guild `chatbot.toolPermissions` supports 4 access levels: `off`, `everyone`, `admin`, `role` (replacing legacy `allowedTools`).
+  - Enforced at 2 layers: prompt/tool filtering before LLM invocation AND runtime authorization inside `BaseAiTool` using hard-injected `TrustedToolContext`.
+  - Includes creative & utility tools: `web_search` (Brave), `read_web_page`, `generate_image` (Pollinations Flux), `draw_svg` (`sharp` SVG->PNG with XSS/SSRF sanitization), `generate_chiptune` (multi-track NES APU WAV synthesizer), `create_file`, `create_zip` (pure TS PKZIP with generated asset bundling), `get_bot_help`, `get_xp_rank`, `get_leaderboard`, and action-backed tools.
+- **Sequential Execution Engine & Heavy Task Queue**:
+  - `ToolExecutionEngine` runs multi-turn tool calls in a sequential FIFO queue (max 3 rounds by default).
+  - `HeavyTaskQueue` (`chatbot/heavy-task.queue.ts`) caps concurrent heavy tools (`isHeavy = true`) to 2 per guild and drives the Quick-Reply / Follow-up UX (sends a localized `⏳` quick reply and auto-deletes it when the final follow-up is sent).
+- **Structured I/O, Resilient JSON Repair & Executable `tool_button`**:
+  - Unified request/response contract in `packages/shared/src/types/ai-protocol.types.ts` (`AiChatRequestPayload` with `sender`, `attachments`, `replyAttach`, `chatHistory`; `AiChatResponsePayload` with `reply[]`, `files[]`, `actions[]`, `ref[]`, `funcalled[]`, `remember[]`).
+  - `ResponseDispatcher` repairs common LLM JSON glitches before rendering and auto-converts `.svg` outputs to PNG.
+  - `ai-button.registry.ts` + `interaction-create.event.ts` handle clickable `tool_button` actions with clicker RBAC checks.
+- **PostgreSQL Hybrid RAG Memory (`GuildMemory` + `EmbeddingService`)**:
+  - `EmbeddingService` computes vector embeddings; `MemoryService.retrieveRagMemories` combines vector similarity, keyword matching, importance, and recency.
+  - Backfill endpoint: `POST /guilds/:id/memories/backfill-embeddings`.
+- **Vision & English System Prompts**:
+  - Automatic image attachment inspection (`readImages`) with `sharp` pre-compression (`compressImages`).
+  - System prompts in `apps/api/src/modules/discord/chatbot/prompts/*.md` and `AI_OUTPUT_SCHEMA_INSTRUCTION` are authored in **English** for stronger instruction adherence while instructing the model to reply in the user's language.
 
 ### 7. Unified Multi-Game Giftcode Engine
-- **HoYoverse API Poller** (`michosgc`): Genshin Impact, Honkai: Star Rail, Honkai Impact 3rd, Zenless Zone Zero, Tears of Themis.
-- **Scraper Crawler** (`giftcode-crawler`): Wuthering Waves, Neverness to Everness (NTE), Arknights, Endfield, Where Winds Meet.
+- **Unified Global Scheduler**: A single global cronjob in `michosgc.service.ts` drives both the **HoYoverse API Poller** (`michosgc`: Genshin, HSR, HI3, ZZZ, ToT) and the **Web Scraper Crawler** (`giftcode-crawler`: Wuthering Waves, NTE, Arknights, Endfield, Where Winds Meet).
 - **Unified Dispatcher** (`giftcode`): Single notification pipeline per guild. Supports common role ping (`mode: 'common'`) or game-specific role ping (`mode: 'perGame'`).
-- Hash-based caching prevents duplicate alerts across restarts.
+- **Deduplication & Audit Logs**: `GiftcodeCache` prevents duplicate alerts across restarts; `GiftcodeCrawlLog` stores crawl history exposed via `GET /guilds/:id/giftcode/logs` and `POST /guilds/:id/giftcode/crawl-now`.
 
 ### 8. Frontend Architecture (`apps/web`)
 - Built with **React 19**, **Vite 7**, and **Tailwind CSS v4**.
 - UI component primitives based on **shadcn/ui** and **Radix UI**.
-- State management: **Zustand** for local client state, **TanStack Query v5** for server cache & mutations.
+- State management: **Zustand** for local client state (including global confirm/alert dialog store `stores/confirm.store.ts` + `components/shared/confirm-dialog.tsx`), **TanStack Query v5** for server cache & mutations.
+- Reorganized **8-tab Settings Studio** (`general`, `welcome`, `xp`, `music`, `coding`, `game`, `ai`, `debug`) with 2-column Welcome DM/Leave preview, 4-subtab progressive-disclosure AI Studio, and legacy route redirects.
 - Real-time updates via **Socket.IO client** (used in the interactive Music Web Player).
 - Discord OAuth2 session with JWT authentication (`AuthGuard`).
+
+### 9. In-Memory Debug Log System (`modules/debug`)
+- `DebugLogService` maintains an in-memory ring buffer (default 500, max 5000 entries) with per-guild and global toggles.
+- `DebugExceptionFilter` captures uncaught exceptions into the ring buffer and forwards rate-limited (5s) error alerts to a configured Discord error channel.
+- Exposed in the Web Dashboard via per-guild Settings Debug tab and the Global Debug console (`/admin/debug`) with Card / Raw Log views and copy/download `.log` support.
 
 ---
 

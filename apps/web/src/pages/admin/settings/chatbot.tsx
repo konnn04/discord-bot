@@ -35,6 +35,8 @@ import {
   ChevronDown,
   ChevronRight,
   Eye,
+  EyeOff,
+  Globe,
   KeyRound,
   Loader2,
   RotateCcw,
@@ -110,6 +112,7 @@ export function ChatbotSettings() {
       ragMinScore: savedChatbot?.rag?.minScore ?? 0.35,
       ragAutoRemember: savedChatbot?.rag?.autoRemember ?? true,
       persona: savedChatbot?.persona ?? "",
+      braveApiKey: savedChatbot?.braveApiKey ?? "",
     }),
     [savedChatbot],
   );
@@ -125,6 +128,8 @@ export function ChatbotSettings() {
   // Progressive disclosure toggles (collapsed by default to keep UI clean)
   const [openCredentials, setOpenCredentials] = useState(false);
   const [openVision, setOpenVision] = useState(false);
+  const [openSearch, setOpenSearch] = useState(false);
+  const [showBraveKey, setShowBraveKey] = useState(false);
   const [openAdvancedParams, setOpenAdvancedParams] = useState(false);
 
   const [isSaving, setIsSaving] = useState(false);
@@ -309,6 +314,7 @@ export function ChatbotSettings() {
           autoRemember: formState.ragAutoRemember,
         },
         persona: formState.persona.trim() || undefined,
+        braveApiKey: formState.braveApiKey.trim() || undefined,
       };
 
       await api.put(API_ROUTES.GUILD_SETTINGS(guildId), { chatbot: payload });
@@ -535,6 +541,86 @@ export function ChatbotSettings() {
                         setFormState((prev) => ({ ...prev, compressImages }))
                       }
                     />
+                  </CollapsibleContent>
+                </Collapsible>
+
+                {/* Collapsible: Brave Search API Key */}
+                <Collapsible
+                  open={openSearch}
+                  onOpenChange={setOpenSearch}
+                  className="rounded-xl border bg-muted/15"
+                >
+                  <CollapsibleTrigger className="flex w-full items-center justify-between px-4 py-3 text-left transition-colors hover:bg-muted/40">
+                    <div className="flex items-center gap-2">
+                      {openSearch ? (
+                        <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                      ) : (
+                        <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                      )}
+                      <Globe className="h-4 w-4 text-primary" />
+                      <span className="text-sm font-medium">
+                        Tìm kiếm Internet (Brave Search API)
+                      </span>
+                    </div>
+                    <Badge variant="outline" className="text-[11px]">
+                      {formState.braveApiKey.trim()
+                        ? "Đã cấu hình Key riêng"
+                        : "Dùng ENV / Chưa đặt"}
+                    </Badge>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent className="border-t p-4 space-y-3">
+                    <p className="text-xs text-muted-foreground">
+                      Nhập Brave Search API Key để bật công cụ{" "}
+                      <code className="font-mono">web_search</code> cho AI tra cứu
+                      Internet. Bỏ trống sẽ tự dùng biến{" "}
+                      <code className="font-mono">SEARCH_BRAVE_API_KEY</code> trong{" "}
+                      <code>.env</code>. Nhớ bật quyền cho công cụ{" "}
+                      <strong>Tìm kiếm Internet (Brave Search)</strong> ở tab{" "}
+                      <strong>Công cụ</strong>.
+                    </p>
+                    <div className="flex gap-2">
+                      <div className="relative flex-1">
+                        <Input
+                          type={showBraveKey ? "text" : "password"}
+                          placeholder="BSA..."
+                          value={formState.braveApiKey}
+                          onChange={(e) =>
+                            setFormState((prev) => ({
+                              ...prev,
+                              braveApiKey: e.target.value,
+                            }))
+                          }
+                          className="pr-9 font-mono text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowBraveKey((v) => !v)}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                          aria-label="Hiện/ẩn Brave API Key"
+                        >
+                          {showBraveKey ? (
+                            <EyeOff className="h-4 w-4" />
+                          ) : (
+                            <Eye className="h-4 w-4" />
+                          )}
+                        </button>
+                      </div>
+                      {formState.braveApiKey && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            setFormState((prev) => ({
+                              ...prev,
+                              braveApiKey: "",
+                            }))
+                          }
+                        >
+                          Xóa Key
+                        </Button>
+                      )}
+                    </div>
                   </CollapsibleContent>
                 </Collapsible>
               </CardContent>

@@ -10,6 +10,7 @@ import {
 } from './llm-client';
 import type { TrustedToolContext } from './tools/base-ai-tool';
 import type { AiToolRegistry } from './tools/tool-registry';
+import { getHeavyTaskQueue } from './heavy-task.queue';
 
 export interface ToolExecutionOptions {
   provider: LlmProvider;
@@ -17,6 +18,11 @@ export interface ToolExecutionOptions {
   maxRounds?: number;
   maxToolsPerRound?: number;
   perToolTimeoutMs?: number;
+  /** Fired before running heavy tools so ChatbotService can send an immediate Quick Reply. */
+  onHeavyTask?: (info: {
+    toolIds: string[];
+    queuePosition: number;
+  }) => Promise<void> | void;
 }
 
 export interface ToolExecutionResult {
@@ -91,30 +97,63 @@ export class ToolExecutionEngine {
 
       // Ordered Sequential Queue (FIFO) for deterministic execution
       const queue = result.toolCalls.slice(0, maxToolsPerRound);
-      let order = 0;
+      const heavyToolIds = queue
+        .filter((c) => this.registry.get(c.name)?.isHeavy)
+        .map((c) => c.name);
 
-      for (const call of queue) {
-        order++;
-        const { output, ok } = await this.executeSingleWithTimeout(
-          call,
-          trustedCtx,
-          timeoutMs,
+      const runRoundQueue = async () => {
+        let order = 0;
+        for (const call of queue) {
+          order++;
+          const toolRef = this.registry.get(call.name);
+          const effectiveTimeout = toolRef?.isHeavy
+            ? Math.max(timeoutMs, 50_000)
+            : timeoutMs;
+
+          const { output, ok } = await this.executeSingleWithTimeout(
+            call,
+            trustedCtx,
+            effectiveTimeout,
+          );
+
+          traces.push({
+            round,
+            order,
+            name: call.name,
+            ok,
+            summary: output.slice(0, 200),
+          });
+
+          messages.push({
+            role: 'tool',
+            toolCallId: call.id,
+            name: call.name,
+            content: output,
+          });
+        }
+      };
+
+      if (heavyToolIds.length > 0) {
+        // Trigger immediate Quick Reply before waiting/executing heavy tasks
+        if (opts.onHeavyTask) {
+          await Promise.resolve(
+            opts.onHeavyTask({ toolIds: heavyToolIds, queuePosition: 0 }),
+          ).catch(() => {});
+        }
+
+        await getHeavyTaskQueue().run(
+          trustedCtx.guild.id,
+          runRoundQueue,
+          async (pos) => {
+            if (opts.onHeavyTask) {
+              await Promise.resolve(
+                opts.onHeavyTask({ toolIds: heavyToolIds, queuePosition: pos }),
+              ).catch(() => {});
+            }
+          },
         );
-
-        traces.push({
-          round,
-          order,
-          name: call.name,
-          ok,
-          summary: output.slice(0, 200),
-        });
-
-        messages.push({
-          role: 'tool',
-          toolCallId: call.id,
-          name: call.name,
-          content: output,
-        });
+      } else {
+        await runRoundQueue();
       }
 
       // If LLM requested more calls than maxToolsPerRound, return deterministic error for overflow

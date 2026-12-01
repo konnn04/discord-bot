@@ -133,6 +133,7 @@ export type AiReplyBlock =
 export interface AiGeneratedFile {
   filename: string;
   content: string;
+  encoding?: 'utf8' | 'base64';
   mimeType?: string;
   description?: string;
 }
@@ -193,34 +194,34 @@ export interface AiChatResponsePayload {
   remember?: AiMemorySuggestion[];
 }
 
-/** System instruction teaching the LLM the exact output JSON schema. */
+/** System instruction teaching the LLM the exact output JSON schema (in English for maximum instruction-following accuracy). */
 export const AI_OUTPUT_SCHEMA_INSTRUCTION = `
-## Định dạng đầu ra JSON bắt buộc (Structured Output)
-Bạn PHẢI luôn trả về DUY NHẤT một đối tượng JSON hợp lệ (không thêm chữ thừa bên ngoài) theo cấu trúc:
+## Final Output Format (ONLY emit this JSON AFTER all required tool calls are complete)
+- If the user's request or short confirmation requires ANY permitted tool (\`generate_image\`, \`draw_svg\`, \`generate_chiptune\`, \`web_search\`, \`create_file\`, \`play_music\`, etc.), **emit the function call first** — do NOT output JSON or a "please wait" message before calling the tool!
+- Once all needed tool calls have finished (or if no tool is needed), respond with **EXACTLY ONE valid JSON object** (no extra prose outside the JSON):
 {
   "reply": [
-    { "type": "text", "content": "Nội dung trả lời tự nhiên (chia nhiều phần tử nếu dài để tránh vượt giới hạn Discord)" },
-    { "type": "embed", "title": "Tiêu đề (tùy chọn)", "description": "Mô tả", "color": "#5865F2", "fields": [{ "name": "Mục", "value": "Giá trị", "inline": true }] }
+    { "type": "text", "content": "Natural response in the user's language (split into multiple items if long)" },
+    { "type": "embed", "title": "Optional title", "description": "Description", "color": "#5865F2", "fields": [{ "name": "Field", "value": "Value", "inline": true }] }
   ],
   "ref": [
-    { "label": "Tên nguồn tham khảo", "url": "https://..." }
+    { "label": "Source label", "url": "https://..." }
   ],
   "actions": [
-    { "type": "tool_button", "label": "Phát Chúng Ta Của Hiện Tại", "emoji": "🎵", "style": "success", "tool": "play_music", "args": { "query": "Sơn Tùng M-TP - Chúng Ta Của Hiện Tại" } },
-    { "type": "link_button", "label": "Mở liên kết", "url": "https://..." }
+    { "type": "tool_button", "label": "Play Song Title", "emoji": "🎵", "style": "success", "tool": "play_music", "args": { "query": "Artist - Song Title" } },
+    { "type": "link_button", "label": "Open link", "url": "https://..." }
   ],
   "files": [
-    { "filename": "example.html", "content": "<!doctype html>...", "description": "Mô tả file" }
+    { "filename": "example.html", "content": "<!doctype html>...", "description": "File description" }
   ],
   "remember": [
-    { "key": "tu_khoa_hoac_uid", "value": "Sự thật ngắn gọn cần nhớ lâu dài", "category": "fact", "importance": 3 }
+    { "key": "keyword_or_uid", "value": "Concise durable fact to remember", "category": "fact", "importance": 3 }
   ]
 }
-Quy tắc:
-- Mảng "reply" là BẮT BUỘC và có ít nhất 1 phần tử. Nếu trả lời bình thường chỉ cần 1 hoặc nhiều block {"type": "text", "content": "..."}.
-- Khi gợi ý bài hát và công cụ \`play_music\` đang có trong danh sách công cụ được cấp quyền: hãy tạo các nút \`tool_button\` với \`"tool": "play_music"\` và \`"args": { "query": "Nghệ sĩ - Tên bài" }\` (tối đa 5 nút) để người dùng bấm vào là bot tự vào voice phát nhạc luôn (KHÔNG dùng \`link_button\` cho gợi ý phát nhạc).
-- Các \`tool_button\` chỉ hỗ trợ các tool an toàn: \`play_music\`, \`get_giftcode\`, \`get_xp_rank\`, \`get_leaderboard\`, \`get_bot_help\`.
-- Nếu nội dung code/tài liệu dài hoặc người dùng yêu cầu tạo file (HTML, CSS, JS, TS, Python, JSON, Markdown...), hãy ưu tiên gọi tool \`create_file\` HOẶC trả vào mảng \`files\`.
-- Các mảng "ref", "actions", "files", "remember" có thể để [] nếu không cần dùng.
-- Tuyệt đối KHÔNG giả mạo kết quả công cụ. Khi cần dữ liệu hoặc thực hiện hành động, phải gọi function calling thật.
+Strict JSON Rules:
+- \`reply\` is REQUIRED with at least 1 block.
+- When recommending songs and \`play_music\` is permitted, attach \`tool_button\` actions with \`"tool": "play_music"\` and \`"args": { "query": "Artist - Song Title" }\` (max 5 buttons) instead of \`link_button\`.
+- Allowed \`tool_button\` tools: \`play_music\`, \`get_giftcode\`, \`get_xp_rank\`, \`get_leaderboard\`, \`get_bot_help\`.
+- Leave unused arrays (\`ref\`, \`actions\`, \`files\`, \`remember\`) as \`[]\`.
+- Output 100% strict RFC 8259 JSON: NO JavaScript string concatenation (\`" + "\`), NO trailing commas; use single quotes \`'...'\` or escaped \`\\"...\\"\` inside strings.
 `.trim();

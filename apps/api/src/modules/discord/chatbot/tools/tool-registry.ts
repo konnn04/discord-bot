@@ -53,6 +53,11 @@ import type { LlmTool } from '../llm/llm.types';
 import { BaseAiTool, type TrustedToolContext } from './base-ai-tool';
 import { CreateFileTool } from './create-file.tool';
 import { BotHelpTool } from './help.tool';
+import { WebSearchTool } from './web-search.tool';
+import { DrawSvgTool } from './draw-svg.tool';
+import { GenerateImageTool } from './generate-image.tool';
+import { GenerateChiptuneTool } from './generate-chiptune.tool';
+import { CreateZipTool } from './create-zip.tool';
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
@@ -76,6 +81,7 @@ class ActionBackedAiTool<TArgs, TResult = unknown> extends BaseAiTool<
   readonly id: string;
   readonly schema: LlmTool;
   readonly risky: boolean;
+  readonly isHeavy: boolean;
 
   constructor(
     schema: ToolSchema,
@@ -84,12 +90,13 @@ class ActionBackedAiTool<TArgs, TResult = unknown> extends BaseAiTool<
       raw: Record<string, unknown>,
       ctx: TrustedToolContext,
     ) => TArgs,
-    options?: { risky?: boolean },
+    options?: { risky?: boolean; isHeavy?: boolean },
   ) {
     super();
     this.id = schema.name;
     this.schema = schema;
     this.risky = options?.risky ?? false;
+    this.isHeavy = options?.isHeavy ?? false;
   }
 
   protected parseArgs(raw: Record<string, unknown>): TArgs {
@@ -117,15 +124,18 @@ class PlainActionAiTool<TArgs, TResult = unknown> extends BaseAiTool<
   readonly id: string;
   readonly schema: LlmTool;
   readonly risky = false;
+  readonly isHeavy: boolean;
 
   constructor(
     schema: ToolSchema,
     private readonly action: PlainActionFn<TArgs, TResult>,
     private readonly mapArgs: (raw: Record<string, unknown>) => TArgs,
+    options?: { isHeavy?: boolean },
   ) {
     super();
     this.id = schema.name;
     this.schema = schema;
+    this.isHeavy = options?.isHeavy ?? false;
   }
 
   protected parseArgs(raw: Record<string, unknown>): TArgs {
@@ -178,12 +188,20 @@ export function getAiToolRegistry(): AiToolRegistry {
   _registry = new AiToolRegistry([
     new BotHelpTool(),
     new CreateFileTool(),
+    new CreateZipTool(),
+    new GenerateImageTool(),
+    new DrawSvgTool(),
+    new GenerateChiptuneTool(),
+    new WebSearchTool(),
     new PlainActionAiTool(giftcodeToolSchema, getGiftcodeAction, (a) => ({
       game: str(a.game),
     })),
-    new ActionBackedAiTool(crawlGiftcodeToolSchema, crawlGiftcodeAction, (a) => ({
-      game: str(a.game),
-    })),
+    new ActionBackedAiTool(
+      crawlGiftcodeToolSchema,
+      crawlGiftcodeAction,
+      (a) => ({ game: str(a.game) }),
+      { isHeavy: true },
+    ),
     new ActionBackedAiTool(
       getChatHistoryToolSchema,
       getChatHistoryAction,
@@ -195,9 +213,12 @@ export function getAiToolRegistry(): AiToolRegistry {
     new ActionBackedAiTool(searchMemoryToolSchema, searchMemoryAction, (a) => ({
       query: str(a.query),
     })),
-    new PlainActionAiTool(readWebpageToolSchema, readWebpageAction, (a) => ({
-      url: str(a.url),
-    })),
+    new PlainActionAiTool(
+      readWebpageToolSchema,
+      readWebpageAction,
+      (a) => ({ url: str(a.url) }),
+      { isHeavy: true },
+    ),
     new ActionBackedAiTool(
       getVoiceMembersToolSchema,
       getVoiceMembersAction,

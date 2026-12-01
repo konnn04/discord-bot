@@ -1,4 +1,10 @@
-import type { LlmMessage, LlmResult, LlmTool, LlmToolCall } from '../llm.types';
+import type {
+  LlmChatOptions,
+  LlmMessage,
+  LlmResult,
+  LlmTool,
+  LlmToolCall,
+} from '../llm.types';
 
 // Docs: https://ai.google.dev/api/rest/v1beta/models/generateContent
 const DEFAULT_MODEL = process.env.GEMINI_MODEL || 'gemini-flash-lite-latest';
@@ -8,6 +14,7 @@ export async function geminiChat(
   tools: LlmTool[],
   customApiKey?: string,
   customModel?: string,
+  options?: LlmChatOptions,
 ): Promise<LlmResult> {
   const apiKey = customApiKey?.trim() || process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error('GEMINI_API_KEY not set');
@@ -65,6 +72,23 @@ export async function geminiChat(
   if (systemText) {
     body.systemInstruction = { parts: [{ text: systemText }] };
   }
+  if (
+    options?.temperature !== undefined ||
+    options?.responseMimeType ||
+    options?.responseSchema
+  ) {
+    const generationConfig: Record<string, unknown> = {};
+    if (options.temperature !== undefined) {
+      generationConfig.temperature = options.temperature;
+    }
+    if (options.responseMimeType) {
+      generationConfig.responseMimeType = options.responseMimeType;
+    }
+    if (options.responseSchema) {
+      generationConfig.responseSchema = options.responseSchema;
+    }
+    body.generationConfig = generationConfig;
+  }
   if (tools.length) {
     body.tools = [
       {
@@ -75,6 +99,11 @@ export async function geminiChat(
         })),
       },
     ];
+    body.toolConfig = {
+      functionCallingConfig: {
+        mode: 'AUTO',
+      },
+    };
   }
 
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;

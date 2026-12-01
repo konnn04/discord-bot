@@ -1,4 +1,10 @@
-import type { LlmMessage, LlmResult, LlmTool, LlmToolCall } from '../llm.types';
+import type {
+  LlmChatOptions,
+  LlmMessage,
+  LlmResult,
+  LlmTool,
+  LlmToolCall,
+} from '../llm.types';
 
 // Docs: https://api-docs.deepseek.com/
 const DEFAULT_MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-chat';
@@ -18,6 +24,7 @@ export async function deepseekChat(
   tools: LlmTool[],
   customApiKey?: string,
   customModel?: string,
+  options?: LlmChatOptions,
 ): Promise<LlmResult> {
   const apiKey = customApiKey?.trim() || process.env.DEEPSEEK_API_KEY;
   if (!apiKey) throw new Error('DEEPSEEK_API_KEY not set');
@@ -54,6 +61,13 @@ export async function deepseekChat(
       return { role: m.role, content: m.content };
     }),
   };
+
+  if (options?.temperature !== undefined) {
+    body.temperature = options.temperature;
+  }
+  if (options?.responseMimeType === 'application/json' && !tools.length) {
+    body.response_format = { type: 'json_object' };
+  }
 
   if (tools.length) {
     body.tools = tools.map((t) => ({

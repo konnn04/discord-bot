@@ -138,7 +138,9 @@ export async function handleAiActionButton(
     if (entry.tool === 'play_music') {
       const query = String(entry.args.query ?? '').trim();
       const res = await playMusicAction(actionCtx, { query });
-      replyText = res.ok ? `🎵 ${res.message}` : `❌ ${res.message}`;
+      replyText = res.ok
+        ? `🎵 ${res.message}\n-# 🔍 Từ khóa: \`${query}\``
+        : `❌ ${res.message} *(từ khóa: \`${query}\`)*`;
     } else if (entry.tool === 'get_giftcode') {
       const game = String(entry.args.game ?? '').trim();
       const res = await getGiftcodeAction({ game });

@@ -57,10 +57,10 @@ export async function llmChat(
   options?: LlmChatOptions,
 ): Promise<LlmResult> {
   if (provider === 'gemini') {
-    return geminiChat(messages, tools, options?.apiKey, options?.model);
+    return geminiChat(messages, tools, options?.apiKey, options?.model, options);
   }
   if (provider === 'deepseek') {
-    return deepseekChat(messages, tools, options?.apiKey, options?.model);
+    return deepseekChat(messages, tools, options?.apiKey, options?.model, options);
   }
   if (provider === 'agentrouter' || provider === 'openrouter') {
     return agentrouterChat(messages, tools, options);

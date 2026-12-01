@@ -32,42 +32,46 @@ Kiến trúc bot được thiết kế theo mô hình **Action Pattern** (tách 
 
 ## ✨ Tính Năng Nổi Bật
 
-### 🤖 1. Trợ Lý AI Chatbot, Thị Giác Máy Tính & Bộ Nhớ Ký Ức
-- **Hỗ trợ đa nền tảng LLM**: Tích hợp sẵn **Google Gemini**, **DeepSeek**, và **AgentRouter / OpenRouter** (hỗ trợ OpenAI-compatible API với các mô hình tiên tiến như GPT-5.6, Claude 3.7, DeepSeek v4).
-- **Gọi công cụ an toàn (Tool Calling)**: Phân quyền công cụ theo từng server (`allowedTools`). Bot có thể tự động phát nhạc, đọc lịch sử chat, tra cứu thông tin server, tra giftcode, di chuyển thành viên phòng voice... chỉ khi được quản trị viên cấp phép.
-- **Thị giác máy tính (Vision)**: Tự động phát hiện ảnh đính kèm trong tin nhắn, nén tối ưu qua thư viện `sharp` trước khi gửi tới mô hình AI để tiết kiệm token và tăng tốc xử lý.
-- **Bộ nhớ Ký ức server (`GuildMemory`)**: Trong quá trình trò chuyện, AI tự động trích xuất các dữ kiện quan trọng về người dùng/server và lưu vào PostgreSQL. Bot có thể tự tra cứu lại thông qua công cụ `search_memory` hoặc cho phép admin quản lý qua Web Dashboard.
-- **Tùy biến System Prompt**: Cấu trúc các file Markdown trong `prompts/*.md` được tự động nạp và ghép nối linh hoạt lúc khởi động.
+### 🤖 1. Trợ Lý AI Chatbot, Bộ Nhớ Hybrid RAG & Hệ Thống Công Cụ Sáng Tạo
+- **Hỗ trợ đa nền tảng LLM**: Tích hợp sẵn **Google Gemini**, **DeepSeek**, và **AgentRouter / OpenRouter** (hỗ trợ API chuẩn OpenAI) với API key, base URL, model và **tính cách (Persona)** tùy biến theo từng server.
+- **Hệ thống Tool Calling chuẩn RBAC 4 cấp (`BaseAiTool`)**: Phân quyền chi tiết cho từng công cụ (`off`, `everyone`, `admin`, `role`) với ngữ cảnh xác thực cứng `TrustedToolContext` và bộ thực thi tuần tự nhiều lượt (`ToolExecutionEngine`).
+- **Bộ công cụ AI đa năng**:
+  - **Web & Tri thức**: Tìm kiếm web trực tiếp (`web_search` qua Brave Search API), đọc nội dung trang web (`read_web_page`) và tự tra cứu hướng dẫn bot (`get_bot_help`).
+  - **Sáng tạo nội dung & Media**: Tạo ảnh AI (`generate_image` qua Pollinations Flux), vẽ đồ họa vector xuất PNG (`draw_svg` bằng `sharp` có lọc XSS/SSRF), tổng hợp nhạc 8-bit NES nhiều track (`generate_chiptune` — `pulse1`, `pulse2`, `triangle`, trống `noise` xuất file WAV), tạo file (`create_file`) và đóng gói nhiều file kèm tài nguyên thành `.zip` (`create_zip`).
+  - **Tác vụ Server**: Phát nhạc, tra cứu XP/bảng xếp hạng, tra giftcode, quản lý kênh thoại và kiểm duyệt.
+- **Hàng đợi tác vụ nặng & Quick-Reply / Follow-up**: Giới hạn đồng thời tối đa 2 tác vụ nặng/server, tự động phản hồi nhanh `⏳` theo ngôn ngữ người dùng và tự xóa khi tin nhắn kết quả được gửi.
+- **Bộ nhớ Hybrid RAG trên PostgreSQL (`GuildMemory` + `pgvector`)**: Tự động trích xuất dữ kiện (`remember`), lưu vector ngữ nghĩa (`EmbeddingService`), truy xuất kết hợp vector + từ khóa + độ quan trọng + độ mới, hỗ trợ nút **Đồng bộ RAG** một chạm trên Dashboard.
+- **Giao thức JSON chuẩn hóa & Nút bấm thực thi (`tool_button`)**: Hợp đồng request/response thống nhất (`ai-protocol.types.ts`) kèm đầy đủ ngữ cảnh tin nhắn reply (`replyAttach`), cơ chế tự sửa JSON lỗi và nút bấm Discord (`tool_button`) thực thi công cụ trực tiếp theo quyền người bấm.
+- **Thị giác máy tính & System Prompt tiếng Anh**: Tự động nén ảnh đính kèm qua `sharp` để tối ưu token; prompt hệ thống viết bằng tiếng Anh trong `prompts/*.md` giúp AI bám sát luật tốt hơn trong khi vẫn trả lời tự nhiên theo ngôn ngữ của người dùng.
 
-### 🎁 2. Hệ Thống Giftcode Đa Tựa Game Tự Động
-- **Cơ chế thu thập kép**:
+### 🎁 2. Hệ Thống Giftcode Đa Tựa Game Thống Nhất
+- **Lịch quét tập trung toàn cục**: Một cronjob duy nhất điều phối đồng thời cả 2 nguồn thu thập:
   - **HoYoverse API** (`michosgc`): Genshin Impact, Honkai: Star Rail, Zenless Zone Zero, Honkai Impact 3rd, Tears of Themis.
-  - **Web Scraper Crawler** (`giftcode-crawler`): Bóc tách dữ liệu web tự động cho Wuthering Waves, Neverness to Everness (NTE), Arknights, Endfield, Where Winds Meet.
+  - **Web Scraper Crawler** (`giftcode-crawler`): Wuthering Waves, Neverness to Everness (NTE), Arknights, Endfield, Where Winds Meet.
 - **Thông báo thông minh**: Tùy chỉnh nhận thông báo theo từng server với 2 chế độ: tag 1 role chung (`common`) hoặc tag role riêng cho từng game (`perGame`).
-- **Chống trùng lặp**: Bảng đệm hash (`GiftcodeCache`) đảm bảo không bao giờ bắn trùng mã cũ sau khi bot khởi động lại.
+- **Chống trùng lặp & Nhật ký Crawl (`GiftcodeCrawlLog`)**: Bảng đệm hash (`GiftcodeCache`) loại bỏ thông báo trùng, đồng thời lưu lịch sử cào dữ liệu xem trực tiếp và chạy tay ngay từ Web Dashboard.
 
 ### 🎵 3. Âm Nhạc Chất Lượng Cao & Phòng Thoại
-- **Phát nhạc đa nền tảng**: Tìm kiếm và phát trực tiếp từ YouTube & Spotify thông qua music server tự host.
+- **Phát nhạc đa nền tảng**: Tìm kiếm và phát trực tiếp từ Spotify (mặc định, tự động fallback YouTube) và YouTube qua music server tự host; hỗ trợ bật/tắt theo server, chọn nguồn ưu tiên và tùy chọn `0` phút để bot không tự rời kênh.
 - **Điều khiển toàn diện**: Phát, tạm dừng, tiếp tục, bỏ qua bài, xem danh sách chờ, lặp bài, xáo trộn, chỉnh âm lượng và xóa bài khỏi hàng đợi.
 - **Lời bài hát đồng bộ & Gợi ý nhạc**: Tìm lời bài hát thời gian thực qua [LRCLIB](https://lrclib.net/) và đề xuất nhạc dựa trên lịch sử nghe của người dùng.
 - **Giọng đọc Text-to-Speech (TTS)**: Phát giọng nói tiếng Việt và đa ngôn ngữ tự nhiên trong kênh đàm thoại bằng `edge-tts-universal`.
 - **Trình phát nhạc Web trực quan**: Giao diện Web Player thời gian thực trên Dashboard, đồng bộ 2 chiều với Discord qua **Socket.IO**.
 
 ### 📊 4. Hệ Thống Cày Cấp (XP) & Role Rank Tự Động
-- **Bộ đệm gom nhóm RAM (`XpBufferService`)**: Gom điểm XP chat/voice vào bộ nhớ đệm và sử dụng Prisma `$transaction` xả vào PostgreSQL mỗi 30 giây, giúp bot chịu tải mượt mà khi hàng ngàn người chat đồng thời.
-- **Role Rank**: Tự động cấp Role Discord không cộng dồn khi thành viên vượt qua các mốc Level cài đặt trước.
-- **Thẻ Canvas chuyên nghiệp**: Tạo ảnh thẻ Rank Card và thẻ Chào mừng (Welcome Card) tuyệt đẹp ngay trên backend bằng `@napi-rs/canvas`.
+- **Bộ đệm gom nhóm RAM (`XpBufferService`)**: Gom điểm XP chat/voice kèm chống spam cooldown (tối thiểu 60 giây) và xả vào PostgreSQL bằng Prisma `$transaction` mỗi 30 giây.
+- **Thông báo lên cấp linh hoạt & Role Rank**: Hỗ trợ 3 chế độ thông báo lên cấp (`off`, `channel`, `dm`) và tự động cấp Role Discord không cộng dồn theo mốc Level (tích hợp gọn trong tab XP).
+- **Thẻ Canvas chuyên nghiệp**: Tạo ảnh thẻ Rank Card và thẻ Chào mừng (Welcome Card) ngay trên backend bằng `@napi-rs/canvas`.
 
 ### 🖥️ 5. Web Dashboard Thời Gian Thực (`apps/web`)
 - Xây dựng với **React 19**, **Vite 7**, **Tailwind CSS v4**, và **shadcn/ui**.
 - **Đăng nhập Discord OAuth2**: Quản lý phiên an toàn với JWT.
-- **Tổng quan Server & Danh sách thành viên**: Biểu đồ thống kê số người online theo thời gian thực, quản trị danh sách thành viên.
-- **Studio Cài Đặt Trực Quan**:
-  - **Welcome & Leave Designer**: Xem trước trực tiếp thẻ Canvas, cấu hình biến thế chỗ văn bản, công cụ tạo Embed.
-  - **Chatbot & Tool Studio**: Chọn nhà cung cấp LLM, điền API key riêng, chỉnh model và bật/tắt quyền từng công cụ.
-  - **Quản trị Bộ nhớ Ký ức (Memory)**: Tra cứu, xem chi tiết, chỉnh sửa hoặc xóa các sự kiện mà AI đã ghi nhớ.
-  - **Cấu hình Giftcode**: Chọn nhận code tựa game nào và gán role ping tương ứng.
-  - **Role Rank Editor**: Thêm và chỉnh sửa quy tắc mốc Level tương ứng Role dễ dàng.
+- **Tổng quan Server, Thành viên & Hộp thoại xác nhận toàn cục**: Biểu đồ online thời gian thực, thao tác quản trị thành viên (Kick, Timeout, Gỡ Timeout) có hộp thoại nhập lý do, chọn thời lượng và thông báo toast.
+- **Studio Cài Đặt 8 Tab Khoa Học** (`Chung`, `Chào mừng`, `XP`, `Âm nhạc`, `Coding`, `Game`, `AI`, `Debug`):
+  - **Welcome & Leave Designer**: Bố cục 2 cột vừa chỉnh vừa xem trước trực tiếp thẻ Canvas, tin nhắn Welcome DM, Leave và Embed.
+  - **AI Studio 4 Tab Con**: Kết nối & Model (kèm tùy chọn Brave Search API key), Tính cách & Tham số, Công cụ phân quyền 5 nhóm và quản lý Ký ức RAG kèm nút Đồng bộ RAG.
+  - **Trung tâm Game & Giftcode**: Chọn game, gán role ping, xem nhật ký `GiftcodeCrawlLog` và nút chạy quét ngay.
+  - **Hệ thống Debug Log trên RAM**: Tab Debug cho từng server và trang Global Debug (`/admin/debug`) với chế độ xem Thẻ / Raw Log, copy/tải file `.log` và tự động bắn cảnh báo lỗi về kênh Discord (có giới hạn tần suất).
 
 ### 📅 6. Điểm Danh Buổi Họp & Báo Cáo Công Khai
 - Ghi nhận thời gian ra/vào voice của từng thành viên trong buổi họp.
@@ -92,27 +96,31 @@ discord-bot/
 │   │       ├── main.ts           # Khởi động ứng dụng & tài liệu Swagger
 │   │       └── modules/
 │   │           ├── auth/         # Xác thực Discord OAuth2 & JWT
-│   │           ├── discord/      # Trọng tâm bot: actions, chatbot, commands, events, music
+│   │           ├── debug/        # Ring-buffer Debug Log trên RAM & cảnh báo kênh Discord
+│   │           ├── discord/      # Trọng tâm bot: actions, chatbot (+ tools/RAG), commands, events, music
 │   │           ├── giftcode/     # Dịch vụ thông báo giftcode tập trung
 │   │           ├── giftcode-crawler/ # Crawler cào giftcode cho game ngoài HoYoverse
-│   │           ├── guilds/       # REST API quản lý server & cài đặt
+│   │           ├── guilds/       # REST API quản lý server, cài đặt & ký ức RAG
 │   │           ├── meetings/     # Theo dõi buổi họp voice & xuất báo cáo
-│   │           ├── michosgc/     # Bộ quét API giftcode HoYoverse định kỳ
+│   │           ├── michosgc/     # Lịch quét giftcode tập trung toàn cục & HoYoverse poller
 │   │           ├── presence/     # Public Presence API hiển thị lên portfolio
 │   │           ├── prisma/       # Prisma database service
 │   │           ├── settings/     # Hệ thống cài đặt bộ nhớ đệm In-Memory
 │   │           └── xp/           # Buffer gom nhóm XP & tính toán bảng xếp hạng
 │   └── web/                      # Giao diện Web Dashboard React 19 + Vite 7
 │       └── src/
-│           ├── components/       # shadcn/ui components & layout
+│           ├── components/       # shadcn/ui components, confirm dialog, debug log viewer
 │           ├── hooks/            # Hooks tải dữ liệu & kết nối socket
-│           ├── pages/            # Trang quản trị, cài đặt, web music, báo cáo
-│           └── routes/           # Định nghĩa router React Router 7
+│           ├── pages/            # Trang quản trị, 8 tab cài đặt, global debug, web music, báo cáo
+│           ├── routes/           # Định nghĩa router React Router 7
+│           └── stores/           # Zustand stores (gồm global confirm store)
 ├── packages/
 │   └── shared/                   # Kiểu dữ liệu, schema cài đặt và hằng số dùng chung
-│       └── src/types/            # settings.types.ts, discord.types.ts, music.types.ts
+│       └── src/
+│           ├── constants/        # chatbot-default.ts & cấu hình mặc định dùng chung
+│           └── types/            # settings.types.ts, ai-protocol.types.ts, discord.types.ts, music.types.ts
 ├── Dockerfile                    # File build container Docker production
-├── docker-compose.yml            # Khởi chạy toàn bộ hệ thống (API, Web, Postgres, Redis)
+├── docker-compose.yml            # Khởi chạy toàn bộ hệ thống (API, Web, pgvector/pg16, Redis)
 └── .env.example                  # File mẫu biến môi trường
 ```
 
@@ -123,7 +131,7 @@ discord-bot/
 ### Yêu cầu hệ thống
 - **Node.js**: `v20.0.0` trở lên
 - **pnpm**: `v10.0.0` trở lên
-- **PostgreSQL**: `v14` trở lên
+- **PostgreSQL**: `v16` trở lên (hỗ trợ `pgvector`; đã cấu hình sẵn `pgvector/pgvector:pg16` trong Docker Compose)
 - **Discord Bot Token**: Tạo ứng dụng tại [Discord Developer Portal](https://discord.com/developers/applications) và bật đủ 3 Privileged Gateway Intents (Message Content, Server Members, Presence).
 
 ### 1. Clone mã nguồn và cài đặt dependencies
@@ -146,6 +154,7 @@ DISCORD_CLIENT_ID="your_discord_client_id"
 DISCORD_CLIENT_SECRET="your_discord_client_secret"
 JWT_SECRET="your_random_jwt_secret"
 GEMINI_API_KEY="your_gemini_api_key"
+SEARCH_BRAVE_API_KEY="" # Tùy chọn — bật công cụ `web_search` cho AI (có thể cấu hình riêng từng server)
 ```
 
 ### 3. Đồng bộ cơ sở dữ liệu
@@ -200,6 +209,8 @@ docker-compose up -d --build
 
 - [discord.js](https://discord.js.org/) & [@discordjs/voice](https://github.com/discordjs/voice) — Kết nối Discord Gateway & Voice streaming
 - [Google Gemini](https://ai.google.dev/) / [DeepSeek](https://deepseek.com/) / [OpenRouter](https://openrouter.ai/) — Các mô hình AI LLM
+- [Brave Search API](https://brave.com/search/api/) — Tìm kiếm web trực tiếp cho công cụ `web_search` của AI
+- [Pollinations.ai](https://pollinations.ai/) — Tạo ảnh AI đa nhà cung cấp (`generate_image`)
 - [nekos.best](https://nekos.best/) — API hình ảnh & GIF anime
 - [hoyo-codes](https://docs.hb.seria.moe/) bởi Seria — API giftcode game HoYoverse
 - [LRCLIB](https://lrclib.net/) — Dữ liệu lời bài hát đồng bộ

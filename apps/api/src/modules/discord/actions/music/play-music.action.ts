@@ -224,7 +224,7 @@ export async function playMusicAction(
       }
     } else {
       // Keyword search — may contain multiple songs separated by semicolons/newlines.
-      const preferredApi = guildSettings?.music?.preferredApi ?? 'youtube';
+      const preferredApi = guildSettings?.music?.preferredApi ?? 'spotify';
       const keywords = splitQueries(query);
       const resolved = await Promise.all(
         keywords.map((k) =>

@@ -36,4 +36,7 @@ export interface LlmChatOptions {
   model?: string;
   apiKey?: string;
   baseUrl?: string;
+  temperature?: number;
+  responseMimeType?: string;
+  responseSchema?: Record<string, unknown>;
 }

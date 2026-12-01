@@ -212,6 +212,13 @@ export async function agentrouterChat(
     }),
   };
 
+  if (options?.temperature !== undefined) {
+    body.temperature = options.temperature;
+  }
+  if (options?.responseMimeType === 'application/json' && !tools.length) {
+    body.response_format = { type: 'json_object' };
+  }
+
   if (tools.length) {
     body.tools = tools.map((t) => ({
       type: 'function',
